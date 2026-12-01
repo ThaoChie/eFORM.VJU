@@ -610,10 +610,12 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         List<FormVersion> formVersions = formVersionRepository.findAll();
         List<EvaluationPeriodFormOptionsResponse.FormVersionOption> fvOptions = formVersions.stream()
                 .filter(f -> f.getStatus() == FormVersionStatus.ACTIVE)
+                .sorted(Comparator.comparing(FormVersion::getId, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(f ->
                         EvaluationPeriodFormOptionsResponse.FormVersionOption.builder()
                                 .id(f.getId())
                                 .semesterId(f.getSemester() != null ? f.getSemester().getId() : null)
+                                .semesterName(f.getSemester() != null ? f.getSemester().getSemesterName() : null)
                                 .formCode(f.getFormCode())
                                 .formName(f.getFormName())
                                 .versionNo(f.getVersionNo())

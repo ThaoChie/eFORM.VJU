@@ -35,6 +35,7 @@ import {
 
 import { evaluationPeriodService } from "../../../services/evaluation-period-service"
 import { semesterService } from "../../../services/semester-service"
+import { formService } from "../../../services/form-service"
 
 export default function EvaluationPeriodListPage() {
   // Data list state
@@ -227,16 +228,42 @@ export default function EvaluationPeriodListPage() {
   const loadFormOptions = async () => {
     try {
       const data = await evaluationPeriodService.getFormOptions()
-      setOptions({
-        semesters: data.semesters || [],
-        formVersions: data.formVersions || [],
-        departments: data.departments || [],
-        classes: data.classes || [],
-        scopes: data.scopes || ["Toàn trường", "Theo khoa"],
-      })
+      let formVersions = Array.isArray(data?.formVersions) ? data.formVersions : []
+
+      // Fallback: đồng bộ từ module Phiên bản biểu mẫu nếu danh sách formVersions bị trống
+      if (formVersions.length === 0) {
+        try {
+          const tplRes = await formService.getTemplates()
+          const rawTemplates = Array.isArray(tplRes) ? tplRes : tplRes?.content || tplRes?.data || []
+          formVersions = rawTemplates
+            .filter((t) => t.status === "ACTIVE")
+            .map((t) => ({
+              id: t.id,
+              semesterId: t.semesterId ?? null,
+              semesterName: t.semesterName ?? null,
+              formCode: t.formCode,
+              formName: t.formName,
+              versionNo: t.versionNo,
+              status: t.status,
+            }))
+        } catch (tplErr) {
+          console.warn("Không thể tải fallback phiên bản biểu mẫu:", tplErr)
+        }
+      }
+
+      const nextOptions = {
+        semesters: data?.semesters || [],
+        formVersions,
+        departments: data?.departments || [],
+        classes: data?.classes || [],
+        scopes: data?.scopes || ["Toàn trường", "Theo khoa"],
+      }
+      setOptions(nextOptions)
+      return nextOptions
     } catch (err) {
       console.error("Lỗi tải tùy chọn form:", err)
       toast.error("Không thể tải danh mục cấu hình")
+      return null
     }
   }
 
@@ -266,20 +293,30 @@ export default function EvaluationPeriodListPage() {
     fetchPeriods()
   }, [searchTerm, semesterFilter, statusFilter])
 
-  // Active form versions filtered by selected semester in create modal
+  // Hiển thị đầy đủ tất cả phiên bản biểu mẫu hợp lệ (ACTIVE), ưu tiên phiên bản cùng học kỳ lên đầu
   const availableFormVersions = useMemo(() => {
-    if (!createForm.semesterId) return []
-    return (options.formVersions || []).filter(
-      (fv) => String(fv.semesterId) === String(createForm.semesterId)
+    const activeList = (options.formVersions || []).filter(
+      (fv) => !fv.status || fv.status === "ACTIVE"
     )
+    if (!createForm.semesterId) return activeList
+    return [...activeList].sort((a, b) => {
+      const aMatch = String(a.semesterId) === String(createForm.semesterId) ? 0 : 1
+      const bMatch = String(b.semesterId) === String(createForm.semesterId) ? 0 : 1
+      return aMatch - bMatch
+    })
   }, [options.formVersions, createForm.semesterId])
 
-  // Active form versions filtered by selected semester in edit modal
+  // Hiển thị đầy đủ phiên bản biểu mẫu hợp lệ (ACTIVE) trong modal chỉnh sửa
   const availableFormVersionsForEdit = useMemo(() => {
-    if (!editForm.semesterId) return []
-    return (options.formVersions || []).filter(
-      (fv) => String(fv.semesterId) === String(editForm.semesterId)
+    const activeList = (options.formVersions || []).filter(
+      (fv) => !fv.status || fv.status === "ACTIVE"
     )
+    if (!editForm.semesterId) return activeList
+    return [...activeList].sort((a, b) => {
+      const aMatch = String(a.semesterId) === String(editForm.semesterId) ? 0 : 1
+      const bMatch = String(b.semesterId) === String(editForm.semesterId) ? 0 : 1
+      return aMatch - bMatch
+    })
   }, [options.formVersions, editForm.semesterId])
 
   // Open Create Modal
@@ -300,11 +337,15 @@ export default function EvaluationPeriodListPage() {
     const deanDeadline = d3.toISOString().split("T")[0]
 
     const suggestedCode = semObj ? (semObj.semesterCode || `HK${semObj.id}_${semObj.academicYear?.replace("-", "_")}`) : "HK1_2026_2027"
+    const activeForms = (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
+    const matchedForm =
+      activeForms.find((fv) => defaultSemester && String(fv.semesterId) === String(defaultSemester)) ||
+      activeForms[0]
 
     setCreateForm({
       periodCode: suggestedCode,
       semesterId: defaultSemester ? String(defaultSemester) : "",
-      formVersionId: "",
+      formVersionId: matchedForm ? String(matchedForm.id) : "",
       applicationScope: "Toàn trường",
       applicableDepartmentIds: [],
       startDate: today,
@@ -314,14 +355,34 @@ export default function EvaluationPeriodListPage() {
     })
     setCreateErrors({})
     setCreateModalOpen(true)
+
+    // Luôn đồng bộ lại danh sách học kỳ & phiên bản biểu mẫu mới nhất từ server khi mở modal
+    loadFormOptions()
   }
 
-  // Auto-select active form version when semesterId changes
+  // Tự động chọn học kỳ mặc định nếu danh mục mới tải xong khi modal đang mở
   useEffect(() => {
-    if (availableFormVersions.length > 0 && !createForm.formVersionId) {
+    if (createModalOpen && !createForm.semesterId && options.semesters?.length > 0) {
+      const defaultSem = options.semesters.find((s) => s.isActive) || options.semesters[0]
+      if (defaultSem) {
+        setCreateForm((prev) => ({
+          ...prev,
+          semesterId: String(defaultSem.id),
+          periodCode:
+            prev.periodCode ||
+            defaultSem.semesterCode ||
+            `HK${defaultSem.id}_${defaultSem.academicYear?.replace("-", "_")}`,
+        }))
+      }
+    }
+  }, [createModalOpen, createForm.semesterId, options.semesters])
+
+  // Auto-select active form version when availableFormVersions updates
+  useEffect(() => {
+    if (createModalOpen && availableFormVersions.length > 0 && !createForm.formVersionId) {
       setCreateForm((prev) => ({ ...prev, formVersionId: String(availableFormVersions[0].id) }))
     }
-  }, [availableFormVersions])
+  }, [createModalOpen, availableFormVersions, createForm.formVersionId])
 
   // Handle Create Period
   const handleCreatePeriod = async (e) => {
@@ -406,6 +467,7 @@ export default function EvaluationPeriodListPage() {
     })
     setEditErrors({})
     setEditModalOpen(true)
+    loadFormOptions()
   }
 
   // Handle Update Period
@@ -1046,10 +1108,15 @@ export default function EvaluationPeriodListPage() {
                 onChange={(e) => {
                   const sId = e.target.value
                   const sem = options.semesters?.find((s) => String(s.id) === String(sId))
+                  const activeForms = (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
+                  const matchedForm =
+                    activeForms.find((fv) => sId && String(fv.semesterId) === String(sId)) ||
+                    activeForms.find((fv) => String(fv.id) === String(createForm.formVersionId)) ||
+                    activeForms[0]
                   setCreateForm({
                     ...createForm,
                     semesterId: sId,
-                    formVersionId: "",
+                    formVersionId: matchedForm ? String(matchedForm.id) : "",
                     periodCode: sem ? (sem.semesterCode || `HK${sem.id}_${sem.academicYear?.replace("-", "_")}`) : createForm.periodCode,
                   })
                 }}
@@ -1078,18 +1145,20 @@ export default function EvaluationPeriodListPage() {
                 value={createForm.formVersionId}
                 onChange={(e) => setCreateForm({ ...createForm, formVersionId: e.target.value })}
                 className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
-                disabled={!createForm.semesterId}
               >
                 <option value="">-- Chọn phiên bản biểu mẫu áp dụng --</option>
                 {availableFormVersions.map((fv) => (
                   <option key={fv.id} value={fv.id}>
                     {fv.formName} ({fv.formCode} {fv.versionNo})
+                    {fv.semesterName && createForm.semesterId && String(fv.semesterId) !== String(createForm.semesterId)
+                      ? ` • ${fv.semesterName}`
+                      : ""}
                   </option>
                 ))}
               </select>
-              {availableFormVersions.length === 0 && createForm.semesterId && (
+              {availableFormVersions.length === 0 && (
                 <span className="block mt-1 text-xs text-amber-600">
-                  Chưa có phiên bản biểu mẫu có hiệu lực nào cho học kỳ này.
+                  Chưa có phiên bản biểu mẫu đang có hiệu lực nào trong hệ thống.
                 </span>
               )}
               {createErrors.formVersionId && (
@@ -1275,7 +1344,19 @@ export default function EvaluationPeriodListPage() {
               </label>
               <select
                 value={editForm.semesterId}
-                onChange={(e) => setEditForm({ ...editForm, semesterId: e.target.value, formVersionId: "" })}
+                onChange={(e) => {
+                  const sId = e.target.value
+                  const activeForms = (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
+                  const matchedForm =
+                    activeForms.find((fv) => sId && String(fv.semesterId) === String(sId)) ||
+                    activeForms.find((fv) => String(fv.id) === String(editForm.formVersionId)) ||
+                    activeForms[0]
+                  setEditForm({
+                    ...editForm,
+                    semesterId: sId,
+                    formVersionId: matchedForm ? String(matchedForm.id) : "",
+                  })
+                }}
                 className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand"
               >
                 <option value="">-- Chọn học kỳ --</option>
@@ -1305,6 +1386,9 @@ export default function EvaluationPeriodListPage() {
                 {availableFormVersionsForEdit.map((fv) => (
                   <option key={fv.id} value={fv.id}>
                     {fv.formName} ({fv.formCode} {fv.versionNo})
+                    {fv.semesterName && editForm.semesterId && String(fv.semesterId) !== String(editForm.semesterId)
+                      ? ` • ${fv.semesterName}`
+                      : ""}
                   </option>
                 ))}
               </select>

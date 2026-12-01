@@ -37,6 +37,7 @@ public class EvaluationPeriodFormOptionsResponse {
     public static class FormVersionOption {
         private Long id;
         private Long semesterId;
+        private String semesterName;
         private String formCode;
         private String formName;
         private String versionNo;
