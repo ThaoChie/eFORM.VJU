@@ -1,16 +1,9 @@
 package vn.edu.drl.backend.service.impl;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import vn.edu.drl.backend.dao.EmailLogRepository;
-import vn.edu.drl.backend.model.EmailLog;
 import vn.edu.drl.backend.model.EvaluationPeriod;
 import vn.edu.drl.backend.model.ScoreForm;
 import vn.edu.drl.backend.model.User;
@@ -21,33 +14,18 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.Base64;
+import java.util.List;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class BrevoEmailServiceImpl implements EmailService {
 
-    private final EmailLogRepository emailLogRepository;
-    private final ObjectMapper objectMapper = new ObjectMapper();
-
-    @Value("${brevo.api-key:}")
-    private String apiKey;
-
-    @Value("${brevo.sender-email:no-reply@vju.ac.vn}")
-    private String senderEmail;
-
-    @Value("${brevo.sender-name:Trường Đại học Việt Nhật (VJU) - Hệ thống ĐRL}")
-    private String senderName;
-
-    @Value("${brevo.api-url:https://api.brevo.com/v3/smtp/email}")
-    private String apiUrl;
+    private final BrevoEmailDispatcher brevoEmailDispatcher;
 
     @Value("${brevo.app-base-url:https://e-form-vju-staging.vercel.app}")
     private String appBaseUrl;
-
-    @Value("${brevo.enabled:true}")
-    private boolean enabled;
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
@@ -64,83 +42,8 @@ public class BrevoEmailServiceImpl implements EmailService {
     /**
      * Gửi email qua Brevo REST API (Bất đồng bộ trong nền, chống nghẽn luồng chính)
      */
-    @Async
     public void sendEmailRawAsync(String toEmail, String toName, String subject, String htmlContent, String templateType, String attachmentName, String attachmentBase64) {
-        if (toEmail == null || toEmail.trim().isEmpty()) {
-            log.warn("Bỏ qua gửi email do địa chỉ người nhận trống");
-            return;
-        }
-
-        EmailLog emailLog = EmailLog.builder()
-                .recipientEmail(toEmail.trim())
-                .recipientName(toName != null ? toName.trim() : "")
-                .subject(subject)
-                .templateType(templateType)
-                .status("PENDING")
-                .build();
-
-        // 1. Kiểm tra cấu hình API Key
-        boolean hasValidKey = apiKey != null && !apiKey.trim().isEmpty() && !apiKey.contains("your_brevo_api_key");
-        if (!enabled || !hasValidKey) {
-            log.info("[BREVO SIMULATED] Key chưa cấu hình hoặc bị tắt. Mô phỏng gửi email tới {}: {}", toEmail, subject);
-            emailLog.setStatus("SIMULATED_SENT");
-            emailLog.setBrevoMessageId("mock-msg-" + UUID.randomUUID());
-            emailLog.setSentAt(Instant.now());
-            emailLogRepository.save(emailLog);
-            return;
-        }
-
-        // 2. Gọi Brevo Transactional Email REST API
-        try {
-            RestClient restClient = RestClient.builder().build();
-
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("sender", Map.of("name", senderName, "email", senderEmail));
-            payload.put("to", List.of(Map.of("email", toEmail.trim(), "name", toName != null ? toName.trim() : toEmail)));
-            payload.put("subject", subject);
-            payload.put("htmlContent", htmlContent);
-
-            if (attachmentName != null && attachmentBase64 != null && !attachmentBase64.trim().isEmpty()) {
-                payload.put("attachment", List.of(Map.of(
-                        "name", attachmentName,
-                        "content", attachmentBase64
-                )));
-            }
-
-            String responseBody = restClient.post()
-                    .uri(apiUrl)
-                    .header("api-key", apiKey.trim())
-                    .header("accept", "application/json")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .body(String.class);
-
-            String messageId = null;
-            if (responseBody != null) {
-                try {
-                    JsonNode jsonNode = objectMapper.readTree(responseBody);
-                    if (jsonNode.has("messageId")) {
-                        messageId = jsonNode.get("messageId").asText();
-                    }
-                } catch (Exception ignored) {}
-            }
-
-            emailLog.setStatus("SENT");
-            emailLog.setBrevoMessageId(messageId != null ? messageId : "sent-ok");
-            emailLog.setSentAt(Instant.now());
-            log.info("[BREVO] Đã gửi email thành công tới {}. MessageId: {}", toEmail, messageId);
-        } catch (Exception e) {
-            log.error("[BREVO ERROR] Không thể gửi email tới {}: {}", toEmail, e.getMessage());
-            emailLog.setStatus("FAILED");
-            emailLog.setErrorMessage(e.getMessage());
-        } finally {
-            try {
-                emailLogRepository.save(emailLog);
-            } catch (Exception ex) {
-                log.error("Không thể lưu email_log: {}", ex.getMessage());
-            }
-        }
+        brevoEmailDispatcher.sendEmailRawAsync(toEmail, toName, subject, htmlContent, templateType, attachmentName, attachmentBase64);
     }
 
     // ==========================================
@@ -148,7 +51,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     // ==========================================
 
     @Override
-    @Async
     public void sendAccountCreatedEmail(User user, String tempPassword) {
         if (user == null || user.getEmail() == null) return;
         String loginUrl = getBaseUrl() + "/login";
@@ -170,7 +72,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     }
 
     @Override
-    @Async
     public void sendPasswordResetEmail(User user, String otp, String resetToken) {
         if (user == null || user.getEmail() == null) return;
         String resetUrl = getBaseUrl() + "/login?resetToken=" + resetToken;
@@ -191,7 +92,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     }
 
     @Override
-    @Async
     public void sendSignaturePermissionEmail(User user, Instant expiry) {
         if (user == null || user.getEmail() == null) return;
         String expiryStr = (expiry != null) ? DATE_FORMATTER.format(expiry) : "7 ngày sau khi cấp";
@@ -217,7 +117,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     // ==========================================
 
     @Override
-    @Async
     public void sendNewEvaluationPeriodEmail(List<User> recipients, EvaluationPeriod period) {
         if (recipients == null || recipients.isEmpty() || period == null) return;
         String semesterName = period.getSemester() != null ? period.getSemester().getSemesterName() : "Học kỳ mới";
@@ -253,7 +152,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     }
 
     @Override
-    @Async
     public void sendFormRejectedEmail(ScoreForm form, String levelTitle, String reason) {
         if (form == null || form.getStudent() == null || form.getStudent().getEmail() == null) return;
         User student = form.getStudent();
@@ -276,7 +174,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     }
 
     @Override
-    @Async
     public void sendOfficialResultEmail(ScoreForm form, byte[] pdfBytes, String sha256) {
         if (form == null || form.getStudent() == null || form.getStudent().getEmail() == null) return;
         User student = form.getStudent();
@@ -315,7 +212,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     // ==========================================
 
     @Override
-    @Async
     public void sendClassLeaderDeadlineReminder(User classLeader, String className, List<String> pendingStudentNames) {
         if (classLeader == null || classLeader.getEmail() == null) return;
         if (Boolean.FALSE.equals(classLeader.getEmailRemindersEnabled())) return;
@@ -339,7 +235,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     }
 
     @Override
-    @Async
     public void sendClassLeaderFormRejectedNotice(User classLeader, String className, String studentName, String studentCode, String reason) {
         if (classLeader == null || classLeader.getEmail() == null) return;
         if (Boolean.FALSE.equals(classLeader.getEmailClassUpdatesEnabled())) return;
@@ -369,7 +264,6 @@ public class BrevoEmailServiceImpl implements EmailService {
     // ==========================================
 
     @Override
-    @Async
     public void sendDeanDeadlineReminder(User dean, String deptName, int pendingCount) {
         if (dean == null || dean.getEmail() == null) return;
         if (Boolean.FALSE.equals(dean.getEmailRemindersEnabled())) return;

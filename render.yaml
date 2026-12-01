@@ -70,3 +70,13 @@ services:
         sync: false
       - key: SWAGGER_ENABLED
         value: "false"
+      - key: BREVO_ENABLED
+        value: "true"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: "Trường Đại học Việt Nhật (VJU) - Hệ thống ĐRL"
+      - key: APP_BASE_URL
+        sync: false
