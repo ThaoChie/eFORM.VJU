@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowLeft,
   Check,
@@ -530,16 +530,20 @@ export function Table({
     columns[0]?.key?.toLowerCase() === "stt" ||
     columns[0]?.title?.trim()?.toUpperCase() === "STT";
 
-  // Calculate sticky and width for each column
+  const stickyLeftLimit =
+    typeof stickyFirstColumns === "number"
+      ? Math.max(0, stickyFirstColumns)
+      : stickyFirstColumns
+      ? 3
+      : 0;
+
+  // Fallback widths used before DOM measurement completes
   const STT_WIDTH = 64;
   const CODE_WIDTH = 150;
   const NAME_WIDTH = 220;
 
-  const colConfigs = columns.map((col, idx) => {
+  const rawConfigs = columns.map((col, idx) => {
     let isStickyLeft = false;
-    let stickyLeft = 0;
-    let isLastStickyLeft = false;
-
     let isStickyRight = false;
     let stickyRight = 0;
 
@@ -555,32 +559,34 @@ export function Table({
 
     if (col.sticky === "left" || col.sticky === true) {
       isStickyLeft = true;
-    } else if (stickyFirstColumns && isSttFirst && idx < 3 && columns.length > 3 && !isAction) {
+    } else if (
+      stickyLeftLimit > 0 &&
+      isSttFirst &&
+      idx < stickyLeftLimit &&
+      columns.length > stickyLeftLimit &&
+      !isAction
+    ) {
       isStickyLeft = true;
-    }
-
-    if (isStickyLeft) {
-      if (idx === 0) {
-        stickyLeft = 0;
-      } else if (idx === 1) {
-        stickyLeft = STT_WIDTH;
-      } else if (idx === 2) {
-        stickyLeft = STT_WIDTH + CODE_WIDTH;
-        isLastStickyLeft = true;
-      }
     }
 
     // Determine generous width
     let widthClass = "min-w-[170px]";
+    let fallbackWidth = 170;
 
     if (col.width) {
       widthClass = col.width;
+      if (idx === 0 && (isSttFirst || key === "stt")) fallbackWidth = STT_WIDTH;
+      else if (idx === 1) fallbackWidth = CODE_WIDTH;
+      else if (idx === 2) fallbackWidth = NAME_WIDTH;
     } else if (idx === 0 && (isSttFirst || key === "stt")) {
       widthClass = "w-16 min-w-[64px] max-w-[64px] text-center";
+      fallbackWidth = STT_WIDTH;
     } else if (idx === 1 && isStickyLeft) {
       widthClass = "w-40 min-w-[150px]";
+      fallbackWidth = CODE_WIDTH;
     } else if (idx === 2 && isStickyLeft) {
       widthClass = "w-56 min-w-[220px]";
+      fallbackWidth = NAME_WIDTH;
     } else if (isAction) {
       widthClass = "w-36 min-w-[130px] text-center";
     } else if (title.includes("ngày sinh") || key.includes("dob") || key.includes("date")) {
@@ -611,39 +617,157 @@ export function Table({
 
     return {
       isStickyLeft,
-      stickyLeft,
-      isLastStickyLeft,
       isStickyRight,
       stickyRight,
       widthClass,
+      fallbackWidth,
     };
   });
 
+  // Find the exact last sticky-left column index and compute fallback offsets
+  let lastStickyLeftIdx = -1;
+  let accFallbackLeft = 0;
+  const colConfigs = rawConfigs.map((cfg, idx) => {
+    let fallbackLeft = 0;
+    if (cfg.isStickyLeft) {
+      fallbackLeft = accFallbackLeft;
+      accFallbackLeft += cfg.fallbackWidth;
+      lastStickyLeftIdx = idx;
+    }
+    return {
+      ...cfg,
+      fallbackLeft,
+      isLastStickyLeft: false,
+    };
+  });
+
+  if (lastStickyLeftIdx >= 0) {
+    colConfigs[lastStickyLeftIdx].isLastStickyLeft = true;
+  }
+
+  const scrollRef = useRef(null);
+  const tableRef = useRef(null);
+  const thRefs = useRef([]);
+  const [measuredLeftOffsets, setMeasuredLeftOffsets] = useState({});
+  const [scrollState, setScrollState] = useState({
+    hasOverflow: false,
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  const stickySignature = colConfigs
+    .map((c, idx) => `${idx}:${c.isStickyLeft ? 1 : 0}:${c.widthClass}`)
+    .join("|");
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    const tableEl = tableRef.current;
+    if (!container) return;
+
+    const measure = () => {
+      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+      const hasOverflow = maxScroll > 2;
+      const canScrollLeft = hasOverflow && container.scrollLeft > 2;
+      const canScrollRight = hasOverflow && container.scrollLeft < maxScroll - 2;
+
+      setScrollState((prev) =>
+        prev.hasOverflow === hasOverflow &&
+        prev.canScrollLeft === canScrollLeft &&
+        prev.canScrollRight === canScrollRight
+          ? prev
+          : { hasOverflow, canScrollLeft, canScrollRight }
+      );
+
+      // Measure actual rendered widths of sticky-left header cells so pinned columns never overlap
+      let accLeft = 0;
+      const nextOffsets = {};
+      colConfigs.forEach((cfg, idx) => {
+        if (cfg.isStickyLeft) {
+          nextOffsets[idx] = accLeft;
+          const thEl = thRefs.current[idx];
+          const actualW = thEl ? thEl.offsetWidth : 0;
+          accLeft += actualW > 0 ? actualW : cfg.fallbackWidth;
+        }
+      });
+
+      setMeasuredLeftOffsets((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(nextOffsets);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((k) => prev[k] === nextOffsets[k])
+        ) {
+          return prev;
+        }
+        return nextOffsets;
+      });
+    };
+
+    measure();
+    container.addEventListener("scroll", measure, { passive: true });
+
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(measure);
+      resizeObserver.observe(container);
+      if (tableEl) resizeObserver.observe(tableEl);
+    }
+    window.addEventListener("resize", measure);
+
+    return () => {
+      container.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      if (resizeObserver) resizeObserver.disconnect();
+    };
+  }, [stickySignature, actualRows.length, loading]);
+
+  const getStickyLeftPx = (idx, fallbackLeft) =>
+    measuredLeftOffsets[idx] !== undefined ? measuredLeftOffsets[idx] : fallbackLeft;
+
+  const leftDividerClass = scrollState.hasOverflow
+    ? scrollState.canScrollLeft
+      ? "md:border-r md:border-line md:shadow-[4px_0_8px_-2px_rgba(0,0,0,0.09)]"
+      : "md:border-r md:border-line md:shadow-[4px_0_8px_-2px_rgba(0,0,0,0.05)]"
+    : "";
+
+  const rightDividerClass = scrollState.hasOverflow
+    ? scrollState.canScrollRight
+      ? "md:border-l md:border-line md:shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.08)]"
+      : "md:border-l md:border-line"
+    : "";
+
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white custom-scrollbar">
-      <table className="w-max min-w-full border-separate border-spacing-0 text-left">
+    <div
+      ref={scrollRef}
+      className="overflow-x-auto rounded-lg border border-line bg-white custom-scrollbar"
+    >
+      <table
+        ref={tableRef}
+        className="w-max min-w-full border-separate border-spacing-0 text-left"
+      >
         <thead className="bg-canvas text-xs font-semibold uppercase tracking-wider text-muted">
           <tr>
             {columns.map((column, idx) => {
               const cfg = colConfigs[idx] || {};
               const style = cfg.isStickyLeft
-                ? { left: `${cfg.stickyLeft}px` }
+                ? { left: `${getStickyLeftPx(idx, cfg.fallbackLeft)}px` }
                 : cfg.isStickyRight
                 ? { right: `${cfg.stickyRight}px` }
                 : undefined;
               return (
                 <th
                   key={column.key ?? idx}
+                  ref={(el) => {
+                    thRefs.current[idx] = el;
+                  }}
                   style={style}
                   className={`h-12 whitespace-nowrap border-b border-line px-3 sm:px-4 select-none ${cfg.widthClass} ${
                     cfg.isStickyLeft
                       ? `md:sticky z-20 bg-canvas ${
-                          cfg.isLastStickyLeft
-                            ? "md:border-r md:border-line md:shadow-[4px_0_8px_-2px_rgba(0,0,0,0.07)]"
-                            : ""
+                          cfg.isLastStickyLeft ? leftDividerClass : ""
                         }`
                       : cfg.isStickyRight
-                      ? "md:sticky md:right-0 z-20 bg-canvas md:border-l md:border-line md:shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.07)]"
+                      ? `md:sticky md:right-0 z-20 bg-canvas ${rightDividerClass}`
                       : "bg-canvas"
                   }`}
                 >
@@ -687,7 +811,7 @@ export function Table({
                 {columns.map((column, idx) => {
                   const cfg = colConfigs[idx] || {};
                   const style = cfg.isStickyLeft
-                    ? { left: `${cfg.stickyLeft}px` }
+                    ? { left: `${getStickyLeftPx(idx, cfg.fallbackLeft)}px` }
                     : cfg.isStickyRight
                     ? { right: `${cfg.stickyRight}px` }
                     : undefined;
@@ -698,12 +822,10 @@ export function Table({
                       className={`px-3 sm:px-4 py-3 sm:py-3.5 border-b border-line text-xs sm:text-sm ${cfg.widthClass} ${
                         cfg.isStickyLeft
                           ? `md:sticky z-10 bg-white group-hover:bg-canvas transition-colors ${
-                              cfg.isLastStickyLeft
-                                ? "md:border-r md:border-line md:shadow-[4px_0_8px_-2px_rgba(0,0,0,0.07)]"
-                                : ""
+                              cfg.isLastStickyLeft ? leftDividerClass : ""
                             }`
                           : cfg.isStickyRight
-                          ? "md:sticky md:right-0 z-10 bg-white group-hover:bg-canvas group-hover/row:z-50 hover:z-50 transition-colors md:border-l md:border-line md:shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.07)]"
+                          ? `md:sticky md:right-0 z-10 bg-white group-hover:bg-canvas group-hover/row:z-50 hover:z-50 transition-colors ${rightDividerClass}`
                           : "bg-white group-hover:bg-canvas group-hover/row:z-40 hover:z-50 transition-colors"
                       }`}
                     >
