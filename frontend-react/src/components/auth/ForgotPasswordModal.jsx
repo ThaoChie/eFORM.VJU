@@ -32,10 +32,11 @@ export default function ForgotPasswordModal({ open, onClose, initialToken = "" }
     return () => clearTimeout(timer)
   }, [countdown])
 
-  const hasMinLen = newPassword.length >= 8
-  const hasUpper = /[A-Z]/.test(newPassword)
-  const hasLower = /[a-z]/.test(newPassword)
-  const hasDigit = /\d/.test(newPassword)
+  const trimmedNewPassword = newPassword.trim()
+  const hasMinLen = trimmedNewPassword.length >= 8
+  const hasUpper = /[A-Z]/.test(trimmedNewPassword)
+  const hasLower = /[a-z]/.test(trimmedNewPassword)
+  const hasDigit = /\d/.test(trimmedNewPassword)
   const passedRulesCount = [hasMinLen, hasUpper, hasLower, hasDigit].filter(Boolean).length
 
   const strengthMeta =
@@ -101,7 +102,7 @@ export default function ForgotPasswordModal({ open, onClose, initialToken = "" }
       toast.error("Mật khẩu mới phải có tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số")
       return
     }
-    if (newPassword !== confirmPassword) {
+    if (trimmedNewPassword !== confirmPassword.trim()) {
       toast.error("Mật khẩu xác nhận không khớp")
       return
     }
