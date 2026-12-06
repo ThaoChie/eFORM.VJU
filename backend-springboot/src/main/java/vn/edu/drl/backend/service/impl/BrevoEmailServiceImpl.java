@@ -36,7 +36,11 @@ public class BrevoEmailServiceImpl implements EmailService {
         if (appBaseUrl == null || appBaseUrl.trim().isEmpty() || appBaseUrl.contains("localhost") || appBaseUrl.contains("127.0.0.1")) {
             return "https://e-form-vju-staging.vercel.app";
         }
-        return appBaseUrl.trim().replaceAll("/+$", "");
+        String normalized = appBaseUrl.trim();
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 
     /**

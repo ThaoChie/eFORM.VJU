@@ -154,7 +154,7 @@ public class OfficeServiceImpl implements OfficeService {
             int rowIdx = 1;
             for (OfficeResponse o : offices) {
                 Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
+                row.createCell(0).setCellValue((double) rowIdx - 1);
                 row.createCell(1).setCellValue(o.getOfficeCode() != null ? o.getOfficeCode() : "");
                 row.createCell(2).setCellValue(o.getOfficeName() != null ? o.getOfficeName() : "");
                 row.createCell(3).setCellValue(o.getHeadName() != null ? o.getHeadName() : "Chưa chỉ định");

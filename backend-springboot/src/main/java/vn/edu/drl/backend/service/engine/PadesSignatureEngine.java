@@ -77,7 +77,8 @@ public class PadesSignatureEngine {
             return pdfBytes;
         }
 
-        try (PDDocument document = Loader.loadPDF(pdfBytes)) {
+        try (PDDocument document = Loader.loadPDF(pdfBytes);
+             SignatureOptions options = new SignatureOptions()) {
             PDSignature signature = new PDSignature();
             signature.setFilter(PDSignature.FILTER_ADOBE_PPKLITE);
             signature.setSubFilter(PDSignature.SUBFILTER_ADBE_PKCS7_DETACHED);
@@ -86,7 +87,6 @@ public class PadesSignatureEngine {
             signature.setReason(reason != null ? reason : defaultReason);
             signature.setSignDate(Calendar.getInstance());
 
-            SignatureOptions options = new SignatureOptions();
             // Reserved 0x2500 bytes for signature contents
             options.setPreferredSignatureSize(SignatureOptions.DEFAULT_SIGNATURE_SIZE * 2);
 

@@ -48,7 +48,7 @@ public class BrevoEmailDispatcher {
     @Value("${brevo.enabled:true}")
     private boolean enabled;
 
-    private RestClient createRestClient() {
+    protected RestClient createRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10_000);
         factory.setReadTimeout(15_000);

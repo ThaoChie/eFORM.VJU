@@ -16,6 +16,7 @@ import vn.edu.drl.backend.dto.request.FieldMasterRequest;
 import vn.edu.drl.backend.dto.response.FieldMasterResponse;
 import vn.edu.drl.backend.enu.FieldDataType;
 import vn.edu.drl.backend.model.FieldMaster;
+import vn.edu.drl.backend.security.JwtUtil;
 import vn.edu.drl.backend.service.interfaces.FieldMasterService;
 
 import java.util.Collections;
@@ -34,6 +35,9 @@ class FieldMasterControllerTest {
 
     @MockBean
     private FieldMasterService fieldMasterService;
+
+    @MockBean
+    private JwtUtil jwtUtil;
 
     @Autowired
     private ObjectMapper objectMapper;

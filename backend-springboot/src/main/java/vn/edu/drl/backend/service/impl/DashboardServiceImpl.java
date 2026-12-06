@@ -335,7 +335,7 @@ public class DashboardServiceImpl implements DashboardService {
 
         double avgScore = scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 10.0) / 10.0 : 0.0;
 
-        long gradedTotal = Math.max(1, scoreCount);
+        long gradedTotal = scoreCount > 0 ? scoreCount : 1L;
         List<ClassLeaderDashboardResponse.RankingDistributionDto> rankingDist = List.of(
                 new ClassLeaderDashboardResponse.RankingDistributionDto("XS", xs, Math.round(xs * 100.0 / gradedTotal)),
                 new ClassLeaderDashboardResponse.RankingDistributionDto("Tốt", tot, Math.round(tot * 100.0 / gradedTotal)),

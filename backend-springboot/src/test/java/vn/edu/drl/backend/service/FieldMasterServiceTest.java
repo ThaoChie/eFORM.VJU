@@ -152,4 +152,69 @@ class FieldMasterServiceTest {
         assertEquals(1L, response.getId());
         assertEquals("1.0", response.getVersion());
     }
+
+    @Test
+    void getAllFields_History_Template_And_Import() throws Exception {
+        when(fieldMasterRepository.findAll(any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(mockField)));
+        assertEquals(1, fieldMasterService.getAllFields(org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements());
+
+        FieldMasterHistory h = new FieldMasterHistory();
+        h.setId(1L);
+        h.setFieldId(1L);
+        h.setVersion("1.0");
+        when(fieldMasterHistoryRepository.findByFieldIdOrderByIdDesc(1L)).thenReturn(java.util.List.of(h));
+        assertEquals(1, fieldMasterService.getFieldHistories(1L).size());
+
+        assertEquals("1.1", FieldMasterServiceImpl.incrementVersion(null));
+        assertEquals("2.1", FieldMasterServiceImpl.incrementVersion("v2"));
+        assertEquals("1.1", FieldMasterServiceImpl.incrementVersion("abc"));
+
+        assertTrue(fieldMasterService.generateExcelTemplate().length > 0);
+
+        byte[] excelBytes;
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            var s = wb.createSheet();
+            s.createRow(0).createCell(0).setCellValue("H");
+            var r1 = s.createRow(1);
+            r1.createCell(0).setCellValue("VALID_CODE_1");
+            r1.createCell(1).setCellValue("Valid Field");
+            r1.createCell(2).setCellValue("TEXT");
+            r1.createCell(3).setCellValue("COMMON");
+            r1.createCell(4).setCellValue("1");
+            r1.createCell(5).setCellValue("0");
+            r1.createCell(6).setCellValue("10");
+            r1.createCell(7).setCellValue("^[a-z]+$");
+            r1.createCell(8).setCellValue("desc");
+            r1.createCell(9).setCellValue("1");
+
+            var r2 = s.createRow(2);
+            r2.createCell(0).setCellValue("bad-code!");
+            r2.createCell(1).setCellValue("Bad");
+            r2.createCell(2).setCellValue("STRING");
+
+            var r3 = s.createRow(3);
+            r3.createCell(0).setCellValue("CODE_3");
+            r3.createCell(1).setCellValue("Bad Type");
+            r3.createCell(2).setCellValue("UNKNOWN_TYPE");
+
+            var r4 = s.createRow(4);
+            r4.createCell(0).setCellValue("CODE_4");
+            r4.createCell(1).setCellValue("Bad MinMax");
+            r4.createCell(2).setCellValue("SO");
+            r4.createCell(5).setCellValue("20");
+            r4.createCell(6).setCellValue("10");
+
+            wb.write(out);
+            excelBytes = out.toByteArray();
+        }
+
+        when(fieldMasterRepository.existsByFieldCode(anyString())).thenReturn(false);
+        when(fieldMasterRepository.save(any(FieldMaster.class))).thenAnswer(inv -> inv.getArgument(0));
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "fields.xlsx", "application/octet-stream", excelBytes);
+        var res = fieldMasterService.importFromExcel(file, false);
+        assertEquals(1, res.get("validRows"));
+        assertEquals(3, res.get("invalidRows"));
+    }
 }

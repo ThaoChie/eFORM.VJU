@@ -30,7 +30,10 @@ public class LocalFileSystemStorageService implements StorageService {
 
     @Override
     public String uploadFile(MultipartFile file, String bucketName) throws Exception {
-        String original = file.getOriginalFilename() != null ? file.getOriginalFilename() : "file";
+        String original = file.getOriginalFilename();
+        if (original == null) {
+            original = "file";
+        }
         String cleanName = original.replaceAll("[^a-zA-Z0-9._-]", "_");
         String filename = UUID.randomUUID().toString() + "_" + cleanName;
         Path destinationFile = rootLocation.resolve(bucketName).resolve(filename);

@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -41,29 +42,43 @@ public class ImageConversionUtils {
         }
         String converted = base64OrDataUrl;
         if (isHeic(base64OrDataUrl)) {
+            Path tempHeic = null;
+            Path tempPng = null;
             try {
                 String raw = base64OrDataUrl.contains(",") ? base64OrDataUrl.split(",")[1].trim() : base64OrDataUrl.trim();
                 byte[] bytes = Base64.getDecoder().decode(raw);
 
-                File tempHeic = File.createTempFile("sig_heic_", ".heic");
-                File tempPng = File.createTempFile("sig_converted_", ".png");
-                Files.write(tempHeic.toPath(), bytes);
+                tempHeic = Files.createTempFile("sig_heic_", ".heic");
+                tempPng = Files.createTempFile("sig_converted_", ".png");
+                Files.write(tempHeic, bytes);
 
-                Process process = new ProcessBuilder("sips", "-s", "format", "png", tempHeic.getAbsolutePath(), "--out", tempPng.getAbsolutePath()).start();
+                Process process = new ProcessBuilder("sips", "-s", "format", "png", tempHeic.toAbsolutePath().toString(), "--out", tempPng.toAbsolutePath().toString()).start();
                 int exitCode = process.waitFor();
-                if (exitCode == 0 && tempPng.exists()) {
-                    byte[] pngBytes = Files.readAllBytes(tempPng.toPath());
-                    tempHeic.delete();
-                    tempPng.delete();
+                if (exitCode == 0 && Files.exists(tempPng)) {
+                    byte[] pngBytes = Files.readAllBytes(tempPng);
                     converted = "data:image/png;base64," + Base64.getEncoder().encodeToString(pngBytes);
                 }
-                tempHeic.delete();
-                tempPng.delete();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                System.err.println("HEIC conversion interrupted: " + e.getMessage());
             } catch (Exception e) {
                 System.err.println("HEIC conversion error: " + e.getMessage());
+            } finally {
+                deleteTempFileQuietly(tempHeic);
+                deleteTempFileQuietly(tempPng);
             }
         }
         return converted;
+    }
+
+    private static void deleteTempFileQuietly(Path path) {
+        if (path != null) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (Exception ignored) {
+                // Best-effort cleanup of temporary file
+            }
+        }
     }
 
     public static String removeBackground(String dataUrlOrBase64) {

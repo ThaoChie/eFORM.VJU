@@ -150,7 +150,7 @@ public class ReportServiceImpl implements ReportService {
             int rowIdx = 1;
             for (ScoreForm form : forms) {
                 Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
+                row.createCell(0).setCellValue((double) rowIdx - 1);
                 row.createCell(1).setCellValue(form.getStudent().getFullName());
                 row.createCell(2).setCellValue(form.getStudent().getUserCode());
                 row.createCell(3).setCellValue(form.getStudent().getAcademicCohort() != null ? form.getStudent().getAcademicCohort() : "");

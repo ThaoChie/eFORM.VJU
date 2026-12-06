@@ -1,6 +1,7 @@
 package vn.edu.drl.backend.service.impl;
 
 import vn.edu.drl.backend.service.interfaces.AuthService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import vn.edu.drl.backend.dao.UserRepository;
@@ -21,6 +22,9 @@ public class AuthServiceImpl implements AuthService {
     private final JwtUtil jwtUtil;
     private final vn.edu.drl.backend.dao.PasswordResetTokenRepository passwordResetTokenRepository;
     private final vn.edu.drl.backend.service.interfaces.EmailService emailService;
+
+    @Value("${app.security.default-password:}")
+    private String configuredDefaultPassword;
 
     public AuthServiceImpl(UserRepository userRepository, 
                            PasswordEncoder passwordEncoder, 
@@ -52,7 +56,7 @@ public class AuthServiceImpl implements AuthService {
         Long classId = user.getClassEntity() != null ? user.getClassEntity().getId() : null;
         
         String token = jwtUtil.generateToken(user.getId(), user.getRole().name(), deptId, classId);
-        boolean isDefaultPassword = passwordEncoder.matches("123456", user.getPasswordHash());
+        boolean isDefaultPassword = isUsingConfiguredDefaultPassword(user.getPasswordHash());
         boolean firstLogin = Boolean.TRUE.equals(user.getIsFirstLogin()) 
                 || Boolean.TRUE.equals(user.getMustChangePassword()) 
                 || isDefaultPassword;
@@ -141,7 +145,7 @@ public class AuthServiceImpl implements AuthService {
         String effectiveFaculty = deptName != null ? deptName : (user.getRole() == vn.edu.drl.backend.enu.Role.DEAN ? "Khoa Công nghệ Thông tin" : null);
         String effectiveDepartment = deptName != null ? deptName : (user.getRole() == vn.edu.drl.backend.enu.Role.ADMIN ? "Phòng Đào tạo & CTSV" : (user.getRole() == vn.edu.drl.backend.enu.Role.DEAN ? "Khoa Công nghệ Thông tin" : null));
 
-        boolean isDefaultPassword = passwordEncoder.matches("123456", user.getPasswordHash());
+        boolean isDefaultPassword = isUsingConfiguredDefaultPassword(user.getPasswordHash());
         boolean firstLogin = Boolean.TRUE.equals(user.getIsFirstLogin()) 
                 || Boolean.TRUE.equals(user.getMustChangePassword()) 
                 || isDefaultPassword;
@@ -224,7 +228,10 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void resetPassword(vn.edu.drl.backend.dto.request.ResetPasswordRequest request) {
-        String newPwd = request != null && request.getNewPassword() != null ? request.getNewPassword().trim() : "";
+        if (request == null) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-010: Yêu cầu đặt lại mật khẩu không hợp lệ.");
+        }
+        String newPwd = request.getNewPassword() != null ? request.getNewPassword().trim() : "";
         boolean hasUpper = newPwd.chars().anyMatch(Character::isUpperCase);
         boolean hasLower = newPwd.chars().anyMatch(Character::isLowerCase);
         boolean hasDigit = newPwd.chars().anyMatch(Character::isDigit);
@@ -277,5 +284,12 @@ public class AuthServiceImpl implements AuthService {
             user.setEmailClassUpdatesEnabled(request.getEmailClassUpdatesEnabled());
         }
         userRepository.save(user);
+    }
+
+    private boolean isUsingConfiguredDefaultPassword(String passwordHash) {
+        return configuredDefaultPassword != null
+                && !configuredDefaultPassword.isBlank()
+                && passwordHash != null
+                && passwordEncoder.matches(configuredDefaultPassword, passwordHash);
     }
 }

@@ -60,4 +60,47 @@ class ImageConversionUtilsTest {
         assertFalse(ImageConversionUtils.areSignaturesVisuallyIdentical(sigB1, sigA),
                 "Hai chữ ký của hai người khác nhau không được báo trùng lặp");
     }
+
+    @Test
+    void testEdgeCasesAndHeicDetection() throws Exception {
+        assertFalse(ImageConversionUtils.isHeic(null));
+        assertFalse(ImageConversionUtils.isHeic("data:image/png;base64,AAA"));
+        assertTrue(ImageConversionUtils.isHeic("data:image/heic;base64,AAA"));
+        assertTrue(ImageConversionUtils.isHeic("data:image/heif;base64,AAA"));
+
+        assertNull(ImageConversionUtils.ensureStandardWebImage(null));
+        assertEquals("", ImageConversionUtils.ensureStandardWebImage(""));
+        String png = "data:image/png;base64,AAA";
+        assertEquals(png, ImageConversionUtils.ensureStandardWebImage(png));
+
+        assertNull(ImageConversionUtils.removeBackground(null));
+        assertEquals("  ", ImageConversionUtils.removeBackground("  "));
+        String svg = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+        assertEquals(svg, ImageConversionUtils.removeBackground(svg));
+        assertEquals("not-base64!!!", ImageConversionUtils.removeBackground("not-base64!!!"));
+
+        assertFalse(ImageConversionUtils.areSignaturesVisuallyIdentical(null, png));
+        assertFalse(ImageConversionUtils.areSignaturesVisuallyIdentical(png, null));
+        assertFalse(ImageConversionUtils.areSignaturesVisuallyIdentical("invalid", "invalid2"));
+
+        // Dark background / transparent PNG / JPEG path in removeBackground
+        BufferedImage smallImg = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = smallImg.createGraphics();
+        g2.setColor(Color.WHITE);
+        g2.fillRect(0, 0, 40, 20);
+        g2.setColor(Color.BLACK);
+        g2.drawLine(5, 5, 35, 15);
+        g2.dispose();
+        ByteArrayOutputStream b2 = new ByteArrayOutputStream();
+        ImageIO.write(smallImg, "png", b2);
+        String smallB64 = "data:image/png;base64," + Base64.getEncoder().encodeToString(b2.toByteArray());
+        assertNotNull(ImageConversionUtils.removeBackground(smallB64));
+        assertNotNull(ImageConversionUtils.ensureStandardWebImage(smallB64));
+
+        // Raw base64 without data: prefix and HEIC path
+        String rawOnly = Base64.getEncoder().encodeToString(b2.toByteArray());
+        assertNotNull(ImageConversionUtils.removeBackground(rawOnly));
+        String heic = "data:image/heic;base64," + Base64.getEncoder().encodeToString("not-real-heic".getBytes());
+        assertNotNull(ImageConversionUtils.ensureStandardWebImage(heic));
+    }
 }

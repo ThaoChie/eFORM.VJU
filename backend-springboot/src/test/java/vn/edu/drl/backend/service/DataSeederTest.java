@@ -16,6 +16,7 @@ import vn.edu.drl.backend.model.Department;
 import vn.edu.drl.backend.model.Semester;
 import vn.edu.drl.backend.model.User;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -45,7 +46,7 @@ class DataSeederTest {
         when(departmentRepository.count()).thenReturn(0L);
         when(departmentRepository.save(any(Department.class))).thenReturn(new Department());
         when(classRepository.save(any(ClassEntity.class))).thenReturn(new ClassEntity());
-        when(passwordEncoder.encode("123456")).thenReturn("hashed");
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed");
 
         dataSeeder.run();
 
@@ -63,5 +64,43 @@ class DataSeederTest {
 
         verify(departmentRepository, times(0)).save(any(Department.class));
         verify(userRepository, times(0)).save(any(User.class));
+    }
+
+    @Test
+    void run_WhenDBNotEmpty_AutoHealsClassesUsersAndSignatureLogs() throws Exception {
+        Department dept = new Department();
+        dept.setId(1L);
+        vn.edu.drl.backend.model.Major major = new vn.edu.drl.backend.model.Major();
+        major.setId(2L);
+        ClassEntity cls = new ClassEntity();
+        cls.setId(3L);
+        cls.setAcademicCohort("2023");
+
+        User u1 = new User(); u1.setId(10L); u1.setRole(vn.edu.drl.backend.enu.Role.STUDENT); u1.setIsSignatureLocked(true);
+        User u2 = new User(); u2.setId(11L); u2.setRole(vn.edu.drl.backend.enu.Role.CLASS_LEADER);
+        User u3 = new User(); u3.setId(12L); u3.setRole(vn.edu.drl.backend.enu.Role.DEAN);
+        User u4 = new User(); u4.setId(13L); u4.setRole(vn.edu.drl.backend.enu.Role.ADMIN);
+        User u5 = new User(); u5.setId(14L); u5.setRole(vn.edu.drl.backend.enu.Role.CLASS_DEPUTY);
+
+        vn.edu.drl.backend.model.ScoreForm submittedForm = new vn.edu.drl.backend.model.ScoreForm();
+        submittedForm.setStatus(vn.edu.drl.backend.enu.ScoreFormStatus.SUBMITTED);
+        vn.edu.drl.backend.model.SignatureLog prematureLog = new vn.edu.drl.backend.model.SignatureLog();
+        prematureLog.setScoreForm(submittedForm);
+        prematureLog.setSignOrder(2);
+
+        when(departmentRepository.count()).thenReturn(1L);
+        when(departmentRepository.findAll()).thenReturn(java.util.List.of(dept));
+        lenient().when(majorRepository.findAll()).thenReturn(java.util.List.of(major));
+        when(classRepository.findAll()).thenReturn(java.util.List.of(cls));
+        when(userRepository.findAll()).thenReturn(java.util.List.of(u1, u2, u3, u4, u5));
+        when(signatureLogRepository.findAll()).thenReturn(java.util.List.of(prematureLog));
+
+        dataSeeder.run();
+
+        assertEquals("2023 - 2027", cls.getAcademicCohort());
+        assertEquals("SV2026001", u1.getUserCode());
+        assertFalse(u1.getIsSignatureLocked());
+        verify(classRepository).save(cls);
+        verify(signatureLogRepository).delete(prematureLog);
     }
 }

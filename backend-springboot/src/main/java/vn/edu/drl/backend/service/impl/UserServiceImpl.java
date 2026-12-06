@@ -3,6 +3,7 @@ package vn.edu.drl.backend.service.impl;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,9 @@ public class UserServiceImpl implements UserService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.camunda.bpm.engine.RuntimeService camundaRuntimeService;
+
+    @Value("${app.security.default-password:}")
+    private String configuredDefaultPassword;
     
     public UserServiceImpl(UserRepository repository, 
                            UserHibernateDao hibernateDao, 
@@ -89,7 +93,8 @@ public class UserServiceImpl implements UserService {
         if ((u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY) && req.getClassId() == null) {
             throw new vn.edu.drl.backend.exception.BusinessException("Trường Lớp là bắt buộc.");
         }
-        u.setPasswordHash(passwordEncoder.encode("123456"));
+        String initialPwd = resolveInitialPassword();
+        u.setPasswordHash(passwordEncoder.encode(initialPwd));
         u.setIsFirstLogin(true);
         u.setMustChangePassword(true);
         u.setPositionTitle(req.getPositionTitle());
@@ -124,7 +129,7 @@ public class UserServiceImpl implements UserService {
         u.setIsActive(st == 1);
         User saved = repository.save(u);
         try {
-            emailService.sendAccountCreatedEmail(saved, "123456");
+            emailService.sendAccountCreatedEmail(saved, initialPwd);
         } catch (Exception ex) {
             // Non-blocking email
         }
@@ -392,7 +397,8 @@ public class UserServiceImpl implements UserService {
                     } catch (Exception e) {
                         u.setRole(Role.STUDENT);
                     }
-                    u.setPasswordHash(passwordEncoder.encode("123456"));
+                    String initialPwd = resolveInitialPassword();
+        u.setPasswordHash(passwordEncoder.encode(initialPwd));
                     u.setIsFirstLogin(true);
                     u.setMustChangePassword(true);
                     
@@ -495,7 +501,7 @@ public class UserServiceImpl implements UserService {
             int rowIdx = 1;
             for (User u : users) {
                 Row row = sheet.createRow(rowIdx++);
-                row.createCell(0).setCellValue(rowIdx - 1);
+                row.createCell(0).setCellValue((double) rowIdx - 1);
                 row.createCell(1).setCellValue(u.getFullName() != null ? u.getFullName() : "");
                 row.createCell(2).setCellValue(u.getUserCode() != null ? u.getUserCode() : "");
                 row.createCell(3).setCellValue(u.getAcademicCohort() != null ? u.getAcademicCohort() : "");
@@ -786,5 +792,11 @@ public class UserServiceImpl implements UserService {
         } catch (Exception e) {
             return java.util.UUID.randomUUID().toString().replace("-", "");
         }
+    }
+
+    private String resolveInitialPassword() {
+        return (configuredDefaultPassword != null && !configuredDefaultPassword.isBlank())
+                ? configuredDefaultPassword
+                : java.util.UUID.randomUUID().toString();
     }
 }

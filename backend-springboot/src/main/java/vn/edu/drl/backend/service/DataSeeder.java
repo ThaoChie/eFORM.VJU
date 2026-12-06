@@ -1,5 +1,6 @@
 package vn.edu.drl.backend.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,6 +23,9 @@ public class DataSeeder implements CommandLineRunner {
     private final MajorRepository majorRepository;
     private final vn.edu.drl.backend.dao.SignatureLogRepository signatureLogRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @Value("${app.security.default-password:}")
+    private String configuredDefaultPassword;
 
     public DataSeeder(DepartmentRepository departmentRepository,
                       ClassRepository classRepository,
@@ -66,7 +70,10 @@ public class DataSeeder implements CommandLineRunner {
                 semesterRepository.save(sem);
             }
 
-            String defaultPassword = passwordEncoder.encode("123456");
+            String initialPwd = (configuredDefaultPassword != null && !configuredDefaultPassword.isBlank())
+                    ? configuredDefaultPassword
+                    : java.util.UUID.randomUUID().toString();
+            String defaultPassword = passwordEncoder.encode(initialPwd);
 
             User admin = new User();
             admin.setEmail("admin@drl.edu.vn");
@@ -199,7 +206,8 @@ public class DataSeeder implements CommandLineRunner {
                         changed = true;
                     }
                 }
-                if (u.getPasswordHash() != null && passwordEncoder.matches("123456", u.getPasswordHash())) {
+                if (u.getPasswordHash() != null && configuredDefaultPassword != null && !configuredDefaultPassword.isBlank()
+                        && passwordEncoder.matches(configuredDefaultPassword, u.getPasswordHash())) {
                     if (!Boolean.TRUE.equals(u.getIsFirstLogin()) || !Boolean.TRUE.equals(u.getMustChangePassword())) {
                         u.setIsFirstLogin(true);
                         u.setMustChangePassword(true);
