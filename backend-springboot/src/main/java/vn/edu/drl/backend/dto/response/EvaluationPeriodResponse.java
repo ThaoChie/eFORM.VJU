@@ -55,6 +55,13 @@ public class EvaluationPeriodResponse {
     private Long draftSubmissions;
     private Long rejectedSubmissions;
 
+    // SIS/Core sync tracking (SRS §2.6.28 / BR-KCDRL-06)
+    private String sisSyncStatus;
+    private String sisSyncAckCode;
+    private Instant sisSyncedAt;
+    private Integer sisSyncedRecords;
+    private String sisSyncMessage;
+
     // Meta
     private String createdByName;
     private Instant createdAt;

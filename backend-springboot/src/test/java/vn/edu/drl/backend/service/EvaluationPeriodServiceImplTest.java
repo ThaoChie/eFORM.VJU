@@ -3,6 +3,7 @@ package vn.edu.drl.backend.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -548,5 +549,37 @@ class EvaluationPeriodServiceImplTest {
 
         List<EvaluationPeriodResponse> resetList = service.searchPeriods(null, null, null);
         assertEquals(3, resetList.size());
+    }
+
+    @Test
+    void closePeriod_recordsSisSyncStatusAckCodeAndAuditLog() {
+        period.setStatus(EvaluationPeriodStatus.DANG_MO);
+        ScoreForm draftForm = new ScoreForm();
+        draftForm.setId(77L);
+        draftForm.setStatus(ScoreFormStatus.DRAFT);
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+        when(evaluationPeriodRepository.save(any(EvaluationPeriod.class))).thenReturn(period);
+        when(scoreFormRepository.findByEvaluationPeriodId(100L)).thenReturn(List.of(draftForm));
+        when(auditLogRepository.findByEvaluationPeriodIdOrderByCreatedAtDesc(100L)).thenReturn(List.of());
+        when(userRepository.findByRoleIn(anyList())).thenReturn(List.of(admin));
+
+        EvaluationPeriodResponse closed = service.closePeriod(1L, 100L);
+
+        assertEquals(EvaluationPeriodStatus.DA_DONG, closed.getStatus());
+        assertEquals("SUCCESS", closed.getSisSyncStatus());
+        assertNotNull(closed.getSisSyncAckCode());
+        assertTrue(closed.getSisSyncAckCode().startsWith("SIS-ACK-"));
+        assertNotNull(closed.getSisSyncedAt());
+        assertEquals(1, closed.getSisSyncedRecords());
+        assertNotNull(closed.getSisSyncMessage());
+        assertTrue(closed.getSisSyncMessage().contains(closed.getSisSyncAckCode()));
+
+        ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogRepository, times(2)).save(auditCaptor.capture());
+        List<AuditLog> savedLogs = auditCaptor.getAllValues();
+        assertTrue(savedLogs.stream().anyMatch(l -> "CLOSE_PERIOD".equals(l.getAction()) && l.getNote().contains(closed.getSisSyncAckCode())));
+        assertTrue(savedLogs.stream().anyMatch(l -> "SIS_SYNC".equals(l.getAction()) && "SUCCESS".equals(l.getToStatus()) && l.getNote().contains(closed.getSisSyncAckCode())));
     }
 }

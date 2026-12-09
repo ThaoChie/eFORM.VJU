@@ -20,6 +20,7 @@ import {
   ArrowRight,
   Database,
   Building,
+  Copy,
 } from "lucide-react"
 
 import {
@@ -854,8 +855,20 @@ export default function EvaluationPeriodListPage() {
     if (!selectedPeriod) return
     setActionLoading(true)
     try {
-      await evaluationPeriodService.closePeriod(selectedPeriod.id)
-      toast.success("Khóa sổ đợt đánh giá thành công! Dữ liệu đã được niêm phong và sẵn sàng đồng bộ sang Hệ thống Đào tạo.")
+      const closed = await evaluationPeriodService.closePeriod(selectedPeriod.id)
+      if (closed?.sisSyncStatus === "SUCCESS" && closed?.sisSyncAckCode) {
+        toast.success(
+          `Khóa sổ thành công! Đồng bộ SIS/Core: Thành công (${closed.sisSyncedRecords ?? 0} phiếu) — Mã ACK: ${closed.sisSyncAckCode}`,
+          { duration: 7000 }
+        )
+      } else if (closed?.sisSyncStatus === "FAILED") {
+        toast.error(
+          `Đã khóa sổ đợt đánh giá nhưng đồng bộ SIS/Core thất bại (${closed.sisSyncAckCode || "N/A"}): ${closed.sisSyncMessage || ""}`,
+          { duration: 8000 }
+        )
+      } else {
+        toast.success("Khóa sổ đợt đánh giá thành công!")
+      }
       setCloseConfirmModalOpen(false)
       setSelectedPeriod(null)
       fetchPeriods()
@@ -1099,8 +1112,30 @@ export default function EvaluationPeriodListPage() {
     {
       key: "status",
       title: "Trạng thái",
-      width: "min-w-[125px] whitespace-nowrap",
-      render: (item) => renderStatusBadge(item.status, item.isLocked),
+      width: "min-w-[140px] whitespace-nowrap",
+      render: (item) => (
+        <div className="space-y-0.5">
+          {renderStatusBadge(item.status, item.isLocked)}
+          {item.status === "DA_DONG" && item.sisSyncStatus === "SUCCESS" && (
+            <div
+              className="text-[10px] font-medium text-emerald-700 flex items-center gap-1"
+              title={`Mã xác nhận SIS/Core: ${item.sisSyncAckCode || ""}`}
+            >
+              <Database className="size-3 shrink-0" />
+              <span>Đã đồng bộ SIS</span>
+            </div>
+          )}
+          {item.status === "DA_DONG" && item.sisSyncStatus === "FAILED" && (
+            <div
+              className="text-[10px] font-medium text-rose-600 flex items-center gap-1"
+              title={item.sisSyncMessage || "Đồng bộ SIS/Core thất bại"}
+            >
+              <AlertCircle className="size-3 shrink-0" />
+              <span>SIS đồng bộ lỗi</span>
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: "actions",
@@ -1936,6 +1971,86 @@ export default function EvaluationPeriodListPage() {
               </div>
             </div>
 
+            {/* Trạng thái đồng bộ SIS/Core (Phòng Đào tạo) sau khi khóa sổ */}
+            {(periodDetail.status === "DA_DONG" || periodDetail.sisSyncStatus) && (
+              <div
+                className={`p-4 rounded-xl border space-y-2.5 ${
+                  periodDetail.sisSyncStatus === "SUCCESS"
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : periodDetail.sisSyncStatus === "FAILED"
+                    ? "border-rose-200 bg-rose-50/50"
+                    : "border-amber-200 bg-amber-50/50"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-800">
+                    <Database className="size-4 text-slate-600 shrink-0" />
+                    <span>Trạng thái đồng bộ Hệ thống Đào tạo (SIS/Core)</span>
+                  </div>
+                  {periodDetail.sisSyncStatus === "SUCCESS" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200">
+                      <CheckCircle2 className="size-3.5 text-emerald-600" />
+                      Đồng bộ thành công (ACK)
+                    </span>
+                  ) : periodDetail.sisSyncStatus === "FAILED" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800 border border-rose-200">
+                      <AlertCircle className="size-3.5 text-rose-600" />
+                      Đồng bộ thất bại
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200">
+                      <Clock className="size-3.5 text-amber-600" />
+                      Chưa ghi nhận mã ACK
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Mã giao dịch / ACK SIS</div>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span className="font-mono font-semibold text-slate-800 break-all">
+                        {periodDetail.sisSyncAckCode || "Chưa có"}
+                      </span>
+                      {periodDetail.sisSyncAckCode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(periodDetail.sisSyncAckCode)
+                            toast.success("Đã sao chép mã xác nhận SIS/Core!")
+                          }}
+                          title="Sao chép mã ACK"
+                          className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 shrink-0 cursor-pointer"
+                        >
+                          <Copy className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Thời điểm đồng bộ</div>
+                    <div className="mt-1 font-semibold text-slate-800">
+                      {periodDetail.sisSyncedAt
+                        ? new Date(periodDetail.sisSyncedAt).toLocaleString("vi-VN")
+                        : "–"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Số bản ghi đã chuyển</div>
+                    <div className="mt-1 font-semibold text-slate-800">
+                      {periodDetail.sisSyncedRecords != null ? `${periodDetail.sisSyncedRecords} phiếu` : "–"}
+                    </div>
+                  </div>
+                </div>
+
+                {periodDetail.sisSyncMessage && (
+                  <p className="text-xs text-slate-700 bg-white/80 rounded-lg border border-line/70 px-3 py-2">
+                    {periodDetail.sisSyncMessage}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Danh sách ngoại lệ mở lẻ */}
             {periodDetail.exceptions && parseExceptionsList(periodDetail.exceptions).length > 0 && (
               <div className="p-4 rounded-xl border border-line bg-white space-y-2">
@@ -2313,7 +2428,7 @@ export default function EvaluationPeriodListPage() {
               </li>
               <li>Niêm phong kết quả đánh giá chính thức của học kỳ.</li>
               <li>
-                Sẵn sàng kết nối và đồng bộ dữ liệu điểm tổng hợp sang <strong>Hệ thống Quản lý Đào tạo (SIS) của Nhà trường</strong>.
+                Tự động gọi API đẩy dữ liệu điểm tổng hợp sang <strong>Hệ thống Quản lý Đào tạo (SIS/Core)</strong> và lưu trạng thái kèm mã xác nhận (ACK) trong nhật ký kiểm toán.
               </li>
             </ol>
           </div>

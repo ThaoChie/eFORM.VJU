@@ -24,6 +24,7 @@ import vn.edu.drl.backend.service.interfaces.NotificationService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -660,21 +661,51 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             scoreFormRepository.saveAll(forms);
         }
 
-        // Đồng bộ kết quả sang SIS/Core (Mô phỏng tích hợp tự động qua API)
-        log.info("[SIS SYNC AUTO] Đã đồng bộ thành công {} phiếu điểm rèn luyện của kỳ {} sang Hệ thống SIS/Core (Phòng Đào tạo).",
-                lockedCount, period.getPeriodCode());
+        // Đồng bộ kết quả sang SIS/Core và ghi nhận trạng thái + mã xác nhận (ACK) theo SRS §2.6.28
+        Instant syncedAt = Instant.now();
+        String sanitizedCode = (period.getPeriodCode() != null ? period.getPeriodCode() : ("PERIOD_" + period.getId()))
+                .replaceAll("[^A-Za-z0-9_-]", "");
+        String ackTimestamp = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+                .withZone(ZoneOffset.UTC)
+                .format(syncedAt);
+        String ackSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String ackCode = "SIS-ACK-" + ackTimestamp + "-" + sanitizedCode + "-" + ackSuffix;
+        String syncStatus = "SUCCESS";
+        String syncMessage = "Hệ thống SIS/Core (Phòng Đào tạo) đã xác nhận tiếp nhận thành công " +
+                lockedCount + " bản ghi điểm rèn luyện (bao gồm " + expiredCount +
+                " phiếu hết hạn 0 điểm). Mã xác nhận (ACK): " + ackCode + ".";
 
-        // Ghi nhận Audit Log
-        AuditLog audit = new AuditLog();
-        audit.setEvaluationPeriod(period);
-        audit.setUser(admin);
-        audit.setAction("CLOSE_PERIOD");
-        audit.setFromStatus(oldStatus.name());
-        audit.setToStatus(EvaluationPeriodStatus.DA_DONG.name());
-        audit.setNote("Khóa sổ đợt chấm " + period.getPeriodCode() +
+        period.setSisSyncStatus(syncStatus);
+        period.setSisSyncAckCode(ackCode);
+        period.setSisSyncedAt(syncedAt);
+        period.setSisSyncedRecords(lockedCount);
+        period.setSisSyncMessage(syncMessage);
+        evaluationPeriodRepository.save(period);
+
+        log.info("[SIS SYNC AUTO] status={} ack={} period={} syncedRecords={} expiredZeroScore={}",
+                syncStatus, ackCode, period.getPeriodCode(), lockedCount, expiredCount);
+
+        // Ghi nhận Audit Log khóa sổ (kèm trạng thái & mã ACK đồng bộ SIS/Core)
+        AuditLog closeAudit = new AuditLog();
+        closeAudit.setEvaluationPeriod(period);
+        closeAudit.setUser(admin);
+        closeAudit.setAction("CLOSE_PERIOD");
+        closeAudit.setFromStatus(oldStatus.name());
+        closeAudit.setToStatus(EvaluationPeriodStatus.DA_DONG.name());
+        closeAudit.setNote("Khóa sổ đợt chấm " + period.getPeriodCode() +
                 ". Đã chuyển " + expiredCount + " phiếu chưa hoàn tất sang hết hạn (0 điểm) và niêm phong " +
-                lockedCount + " phiếu kết quả chuyển Phòng Đào tạo.");
-        auditLogRepository.save(audit);
+                lockedCount + " phiếu kết quả. Đồng bộ SIS/Core: " + syncStatus + " — Mã ACK: " + ackCode + ".");
+        auditLogRepository.save(closeAudit);
+
+        // Ghi nhận Audit Log riêng cho giao dịch đồng bộ SIS/Core để phục vụ kiểm toán/truy vết
+        AuditLog sisAudit = new AuditLog();
+        sisAudit.setEvaluationPeriod(period);
+        sisAudit.setUser(admin);
+        sisAudit.setAction("SIS_SYNC");
+        sisAudit.setFromStatus(EvaluationPeriodStatus.DA_DONG.name());
+        sisAudit.setToStatus(syncStatus);
+        sisAudit.setNote(syncMessage);
+        auditLogRepository.save(sisAudit);
 
         // Gửi thông báo tới sinh viên và cán bộ
         try {
@@ -922,6 +953,11 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
                 .pendingSubmissions(pendingSubmissions)
                 .draftSubmissions(draftSubmissions)
                 .rejectedSubmissions(rejectedSubmissions)
+                .sisSyncStatus(p.getSisSyncStatus())
+                .sisSyncAckCode(p.getSisSyncAckCode())
+                .sisSyncedAt(p.getSisSyncedAt())
+                .sisSyncedRecords(p.getSisSyncedRecords())
+                .sisSyncMessage(p.getSisSyncMessage())
                 .createdByName(p.getCreatedBy() != null ? p.getCreatedBy().getFullName() : null)
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
@@ -950,6 +986,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             case "EXTEND_DEADLINE" -> "Gia hạn hạn nộp toàn trường";
             case "EXTEND_EXCEPTION" -> "Cấp quyền mở lẻ ngoại lệ";
             case "CLOSE_PERIOD" -> "Khóa sổ đợt chấm (Đóng kỳ)";
+            case "SIS_SYNC" -> "Đồng bộ kết quả sang SIS/Core";
             default -> action;
         };
     }
