@@ -54,12 +54,48 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
     @Override
     @Transactional(readOnly = true)
     public List<EvaluationPeriodResponse> searchPeriods(String keyword, Long semesterId, EvaluationPeriodStatus status) {
-        String kw = (keyword != null && !keyword.trim().isEmpty())
-                ? "%" + keyword.trim().toLowerCase() + "%"
+        String trimmedLower = (keyword != null && !keyword.trim().isEmpty())
+                ? keyword.trim().toLowerCase()
                 : null;
+        String kw = trimmedLower != null ? "%" + trimmedLower + "%" : null;
 
-        List<EvaluationPeriod> periods = evaluationPeriodRepository.searchPeriods(kw, semesterId, status);
-        return periods.stream()
+        List<EvaluationPeriod> directMatches = evaluationPeriodRepository.searchPeriods(kw, semesterId, status);
+        if (trimmedLower == null) {
+            return directMatches.stream()
+                    .map(this::mapToResponseWithoutHistory)
+                    .collect(Collectors.toList());
+        }
+
+        // Bổ sung tìm kiếm theo tên/mã khoa áp dụng (VD: "công nghệ thông tin") khi phạm vi là "Theo khoa"
+        Set<String> matchedDeptIds = departmentRepository.findAll().stream()
+                .filter(d -> (d.getDeptName() != null && d.getDeptName().toLowerCase().contains(trimmedLower))
+                        || (d.getDeptCode() != null && d.getDeptCode().toLowerCase().contains(trimmedLower)))
+                .map(d -> String.valueOf(d.getId()))
+                .collect(Collectors.toSet());
+
+        if (matchedDeptIds.isEmpty()) {
+            return directMatches.stream()
+                    .map(this::mapToResponseWithoutHistory)
+                    .collect(Collectors.toList());
+        }
+
+        LinkedHashMap<Long, EvaluationPeriod> merged = new LinkedHashMap<>();
+        for (EvaluationPeriod ep : directMatches) {
+            merged.put(ep.getId(), ep);
+        }
+        List<EvaluationPeriod> allInScope = evaluationPeriodRepository.searchPeriods(null, semesterId, status);
+        for (EvaluationPeriod ep : allInScope) {
+            if (ep.getApplicableDepartments() != null && !ep.getApplicableDepartments().trim().isEmpty()) {
+                boolean matchesDept = Arrays.stream(ep.getApplicableDepartments().split(","))
+                        .map(String::trim)
+                        .anyMatch(matchedDeptIds::contains);
+                if (matchesDept) {
+                    merged.putIfAbsent(ep.getId(), ep);
+                }
+            }
+        }
+
+        return merged.values().stream()
                 .map(this::mapToResponseWithoutHistory)
                 .collect(Collectors.toList());
     }

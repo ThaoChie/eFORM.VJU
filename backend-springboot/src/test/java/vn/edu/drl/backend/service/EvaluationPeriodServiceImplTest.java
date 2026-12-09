@@ -519,4 +519,34 @@ class EvaluationPeriodServiceImplTest {
         assertTrue(ex.getMessage().contains("phải ở tương lai"));
         verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
     }
+
+    @Test
+    void searchPeriods_byDepartmentNameAndThenReset_returnsFilteredThenFullList() {
+        Department cntt = new Department();
+        cntt.setId(7L);
+        cntt.setDeptCode("CNTT");
+        cntt.setDeptName("Khoa Công nghệ Thông tin");
+
+        EvaluationPeriod p1 = EvaluationPeriod.builder()
+                .id(101L).periodCode("P_ALL_1").semester(semester).formVersion(formVersion)
+                .applicationScope("Toàn trường").status(EvaluationPeriodStatus.DANG_MO).build();
+        EvaluationPeriod p2 = EvaluationPeriod.builder()
+                .id(102L).periodCode("P_CNTT").semester(semester).formVersion(formVersion)
+                .applicationScope("Theo khoa").applicableDepartments("7").status(EvaluationPeriodStatus.CHUA_MO).build();
+        EvaluationPeriod p3 = EvaluationPeriod.builder()
+                .id(103L).periodCode("P_ALL_2").semester(semester).formVersion(formVersion)
+                .applicationScope("Toàn trường").status(EvaluationPeriodStatus.VO_HIEU_HOA).build();
+
+        when(evaluationPeriodRepository.searchPeriods("%công nghệ thông tin%", null, null)).thenReturn(List.of());
+        when(departmentRepository.findAll()).thenReturn(List.of(cntt));
+        when(departmentRepository.findAllById(List.of(7L))).thenReturn(List.of(cntt));
+        when(evaluationPeriodRepository.searchPeriods(null, null, null)).thenReturn(List.of(p1, p2, p3));
+
+        List<EvaluationPeriodResponse> filtered = service.searchPeriods("công nghệ thông tin", null, null);
+        assertEquals(1, filtered.size());
+        assertEquals("P_CNTT", filtered.get(0).getPeriodCode());
+
+        List<EvaluationPeriodResponse> resetList = service.searchPeriods(null, null, null);
+        assertEquals(3, resetList.size());
+    }
 }

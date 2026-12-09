@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import toast from "react-hot-toast"
 import {
   Calendar,
@@ -28,6 +28,7 @@ import {
   CreateButton,
   CancelButton,
   ConfirmButton,
+  ResetFilterButton,
   IconButton,
   ActionViewButton,
   Modal,
@@ -267,21 +268,43 @@ export default function EvaluationPeriodListPage() {
     }
   }
 
-  const fetchPeriods = async () => {
+  const fetchSeqRef = useRef(0)
+
+  const fetchPeriods = async (overrideFilters = null) => {
+    const reqSeq = ++fetchSeqRef.current
     setLoading(true)
     try {
+      const kw = overrideFilters ? (overrideFilters.searchTerm ?? "") : searchTerm
+      const sem = overrideFilters ? (overrideFilters.semesterFilter ?? "") : semesterFilter
+      const st = overrideFilters ? (overrideFilters.statusFilter ?? "") : statusFilter
+
       const params = {}
-      if (searchTerm.trim()) params.keyword = searchTerm.trim()
-      if (semesterFilter) params.semesterId = semesterFilter
-      if (statusFilter) params.status = statusFilter
+      if (kw.trim()) params.keyword = kw.trim()
+      if (sem) params.semesterId = sem
+      if (st) params.status = st
 
       const data = await evaluationPeriodService.searchPeriods(params)
+      if (reqSeq !== fetchSeqRef.current) return
       setPeriods(Array.isArray(data) ? data : [])
     } catch (err) {
+      if (reqSeq !== fetchSeqRef.current) return
       console.error("Lỗi tải danh sách kỳ chấm:", err)
       toast.error("Không thể tải danh sách kỳ chấm ĐRL")
     } finally {
-      setLoading(false)
+      if (reqSeq === fetchSeqRef.current) {
+        setLoading(false)
+      }
+    }
+  }
+
+  const handleResetFilters = () => {
+    const hasFilterChange = Boolean(searchTerm !== "" || semesterFilter !== "" || statusFilter !== "")
+    setSearchTerm("")
+    setSemesterFilter("")
+    setStatusFilter("")
+    setPage(1)
+    if (!hasFilterChange) {
+      fetchPeriods({ searchTerm: "", semesterFilter: "", statusFilter: "" })
     }
   }
 
@@ -1068,27 +1091,33 @@ export default function EvaluationPeriodListPage() {
 
       {/* Filter / Search Bar */}
       <div className="p-4 rounded-xl border border-line bg-white shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-5">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Tìm kiếm mã đợt / biểu mẫu / phạm vi
             </label>
             <input
               type="text"
-              placeholder="VD: HK1_2026_2027, Toàn trường..."
+              placeholder="VD: HK1_2026_2027, Toàn trường, Công nghệ thông tin..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-3">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo học kỳ
             </label>
             <select
               value={semesterFilter}
-              onChange={(e) => setSemesterFilter(e.target.value)}
+              onChange={(e) => {
+                setSemesterFilter(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             >
               <option value="">Tất cả học kỳ</option>
@@ -1100,13 +1129,16 @@ export default function EvaluationPeriodListPage() {
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo trạng thái
             </label>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             >
               <option value="">Tất cả trạng thái</option>
@@ -1115,6 +1147,16 @@ export default function EvaluationPeriodListPage() {
               <option value="VO_HIEU_HOA">Vô hiệu hóa</option>
               <option value="DA_DONG">Đã đóng / Khóa sổ</option>
             </select>
+          </div>
+
+          <div className="lg:col-span-2 flex items-end">
+            <ResetFilterButton
+              type="button"
+              onClick={handleResetFilters}
+              className="h-9 w-full justify-center whitespace-nowrap border border-line bg-slate-50 hover:bg-slate-100 text-slate-700"
+            >
+              Xóa bộ lọc
+            </ResetFilterButton>
           </div>
         </div>
       </div>
