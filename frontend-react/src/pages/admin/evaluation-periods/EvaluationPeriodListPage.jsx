@@ -880,6 +880,89 @@ export default function EvaluationPeriodListPage() {
     }
   }
 
+  const renderPeriodActions = (item) => (
+    <div className="flex items-center justify-center gap-0.5">
+      <ActionViewButton
+        label="Xem chi tiết"
+        onClick={() => handleViewDetail(item)}
+      />
+      {item.status === "CHUA_MO" && (
+        <>
+          <IconButton
+            label="Kích hoạt mở đợt đánh giá"
+            onClick={() => {
+              setSelectedPeriod(item)
+              setOpenConfirmModalOpen(true)
+            }}
+            className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+          >
+            <Play className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Chỉnh sửa đợt đánh giá"
+            onClick={() => handleOpenEditModal(item)}
+            className="text-brand hover:bg-brand-soft hover:text-brand-dark"
+          >
+            <Pencil className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Vô hiệu hóa đợt đánh giá"
+            onClick={() => handleOpenDeactivateModal(item)}
+            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Ban className="size-4" />
+          </IconButton>
+        </>
+      )}
+      {item.status === "DANG_MO" && (
+        <>
+          <IconButton
+            label="Gia hạn thời hạn / Cấp ngoại lệ"
+            onClick={() => handleOpenExtendModal(item)}
+            className="text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+          >
+            <CalendarClock className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Vô hiệu hóa đợt đánh giá"
+            onClick={() => handleOpenDeactivateModal(item)}
+            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Ban className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Khóa sổ & Kết thúc đợt"
+            onClick={() => handleOpenClosePeriodModal(item)}
+            className="text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+          >
+            <Lock className="size-4" />
+          </IconButton>
+        </>
+      )}
+      {item.status === "VO_HIEU_HOA" && (
+        <>
+          <IconButton
+            label="Kích hoạt lại đợt đánh giá"
+            onClick={() => {
+              setSelectedPeriod(item)
+              setOpenConfirmModalOpen(true)
+            }}
+            className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+          >
+            <Play className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Chỉnh sửa đợt đánh giá"
+            onClick={() => handleOpenEditModal(item)}
+            className="text-brand hover:bg-brand-soft hover:text-brand-dark"
+          >
+            <Pencil className="size-4" />
+          </IconButton>
+        </>
+      )}
+    </div>
+  )
+
   const columns = [
     {
       key: "stt",
@@ -979,88 +1062,7 @@ export default function EvaluationPeriodListPage() {
       key: "actions",
       title: "Thao tác",
       width: "w-[152px] min-w-[152px] text-center",
-      render: (item) => (
-        <div className="flex items-center justify-center gap-0.5">
-          <ActionViewButton
-            label="Xem chi tiết"
-            onClick={() => handleViewDetail(item)}
-          />
-          {item.status === "CHUA_MO" && (
-            <>
-              <IconButton
-                label="Kích hoạt mở đợt đánh giá"
-                onClick={() => {
-                  setSelectedPeriod(item)
-                  setOpenConfirmModalOpen(true)
-                }}
-                className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-              >
-                <Play className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Chỉnh sửa đợt đánh giá"
-                onClick={() => handleOpenEditModal(item)}
-                className="text-brand hover:bg-brand-soft hover:text-brand-dark"
-              >
-                <Pencil className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Vô hiệu hóa đợt đánh giá"
-                onClick={() => handleOpenDeactivateModal(item)}
-                className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-              >
-                <Ban className="size-4" />
-              </IconButton>
-            </>
-          )}
-          {item.status === "DANG_MO" && (
-            <>
-              <IconButton
-                label="Gia hạn thời hạn / Cấp ngoại lệ"
-                onClick={() => handleOpenExtendModal(item)}
-                className="text-amber-600 hover:bg-amber-50 hover:text-amber-700"
-              >
-                <CalendarClock className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Vô hiệu hóa đợt đánh giá"
-                onClick={() => handleOpenDeactivateModal(item)}
-                className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-              >
-                <Ban className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Khóa sổ & Kết thúc đợt"
-                onClick={() => handleOpenClosePeriodModal(item)}
-                className="text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-              >
-                <Lock className="size-4" />
-              </IconButton>
-            </>
-          )}
-          {item.status === "VO_HIEU_HOA" && (
-            <>
-              <IconButton
-                label="Kích hoạt lại đợt đánh giá"
-                onClick={() => {
-                  setSelectedPeriod(item)
-                  setOpenConfirmModalOpen(true)
-                }}
-                className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-              >
-                <Play className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Chỉnh sửa đợt đánh giá"
-                onClick={() => handleOpenEditModal(item)}
-                className="text-brand hover:bg-brand-soft hover:text-brand-dark"
-              >
-                <Pencil className="size-4" />
-              </IconButton>
-            </>
-          )}
-        </div>
-      ),
+      render: (item) => renderPeriodActions(item),
     },
   ]
 
@@ -1075,7 +1077,7 @@ export default function EvaluationPeriodListPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Button
             variant="secondary"
             onClick={() => {
@@ -1177,8 +1179,112 @@ export default function EvaluationPeriodListPage() {
         </div>
       </form>
 
-      {/* Main Table */}
-      <div className="rounded-xl border border-line bg-white overflow-hidden shadow-xs">
+      {/* Mobile / Narrow Viewport Card List (< 768px): hiển thị đầy đủ Trạng thái, Thời hạn & Thao tác không tràn ngang */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="rounded-xl border border-line bg-white p-8 text-center text-sm text-muted shadow-xs">
+            Đang tải dữ liệu...
+          </div>
+        ) : periods.length === 0 ? (
+          <div className="rounded-xl border border-line bg-white p-8 text-center text-sm text-slate-500 shadow-xs">
+            Chưa có kỳ chấm ĐRL nào phù hợp.
+          </div>
+        ) : (
+          periods.map((item, idx) => (
+            <div
+              key={item.id ?? idx}
+              className="rounded-xl border border-line bg-white p-3.5 shadow-xs space-y-3"
+            >
+              {/* Header: STT + Mã đợt + Trạng thái */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-semibold text-muted">
+                      #{(page - 1) * pageSize + idx + 1}
+                    </span>
+                    <span
+                      className="inline-block max-w-full truncate px-1.5 py-0.5 rounded bg-slate-100 text-[11px] font-mono font-semibold text-slate-800 border border-slate-200"
+                      title={item.periodCode}
+                    >
+                      {item.periodCode}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-ink mt-1">
+                    {item.semesterName}
+                    {item.academicYear ? ` • ${item.academicYear}` : ""}
+                  </div>
+                </div>
+                <div className="shrink-0 pt-0.5">
+                  {renderStatusBadge(item.status, item.isLocked)}
+                </div>
+              </div>
+
+              {/* Biểu mẫu & Phạm vi */}
+              <div className="grid grid-cols-1 gap-1.5 text-xs border-t border-line pt-2.5">
+                <div>
+                  <span className="text-muted">Biểu mẫu: </span>
+                  <span className="font-medium text-ink">{item.formName}</span>
+                  {(item.formCode || item.formVersionNo) && (
+                    <span className="ml-1.5 inline-flex items-center gap-1 text-[11px] text-muted">
+                      <span className="font-mono">{item.formCode}</span>
+                      {item.formVersionNo && (
+                        <span className="px-1 rounded bg-emerald-50 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                          {item.formVersionNo}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-muted">Phạm vi: </span>
+                  <span className="font-medium text-slate-700">
+                    {item.applicationScope || "Toàn trường"}
+                  </span>
+                  {item.applicableDepartmentNames && item.applicableDepartmentNames.length > 0 && (
+                    <span className="text-muted">
+                      {" "}({item.applicableDepartmentNames.join(", ")})
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Thời hạn đánh giá */}
+              <div className="rounded-lg bg-slate-50 border border-line/70 px-3 py-2 space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn sinh viên:</span>
+                  <span className="font-medium text-ink inline-flex items-center gap-1.5">
+                    {formatDate(item.studentDeadline || item.submissionDeadline)}
+                    {item.status === "DANG_MO" && item.remainingDays != null && (
+                      <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/70 px-1.5 py-0.2 rounded">
+                        còn {item.remainingDays} ngày
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn cấp lớp:</span>
+                  <span className="font-medium text-ink">{formatDate(item.classDeadline)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn cấp khoa:</span>
+                  <span className="font-medium text-ink">{formatDate(item.deanDeadline)}</span>
+                </div>
+              </div>
+
+              {/* Thao tác */}
+              <div className="flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
+                  Thao tác
+                </span>
+                {renderPeriodActions(item)}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Main Table (>= 768px) kèm thanh gợi ý cuộn ngang khi tràn */}
+      <div className="hidden md:block shadow-xs">
         <Table
           columns={columns}
           rows={periods}

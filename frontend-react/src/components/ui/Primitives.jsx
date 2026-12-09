@@ -4,11 +4,14 @@ import {
   Check,
   CheckCircle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CircleOff,
   Eye,
   Filter,
   LoaderCircle,
+  MoveHorizontal,
   Pencil,
   Plus,
   RotateCcw,
@@ -736,15 +739,56 @@ export function Table({
       : "md:border-l md:border-line"
     : "";
 
+  const handleHorizontalScroll = (delta) => {
+    const container = scrollRef.current;
+    if (!container) return;
+    container.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
   return (
-    <div
-      ref={scrollRef}
-      className="overflow-x-auto rounded-lg border border-line bg-white custom-scrollbar"
-    >
-      <table
-        ref={tableRef}
-        className="w-max min-w-full border-separate border-spacing-0 text-left"
-      >
+    <div className="rounded-lg border border-line bg-white overflow-hidden">
+      {scrollState.hasOverflow && (
+        <div
+          className="flex items-center justify-between gap-2 border-b border-line bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-600"
+          data-testid="table-scroll-hint"
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <MoveHorizontal className="size-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">Kéo hoặc cuộn ngang để xem thêm cột</span>
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleHorizontalScroll(-280)}
+              disabled={!scrollState.canScrollLeft}
+              aria-label="Cuộn bảng sang trái"
+              title="Cuộn sang trái"
+              className="inline-flex size-6 items-center justify-center rounded border border-line bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronLeft className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleHorizontalScroll(280)}
+              disabled={!scrollState.canScrollRight}
+              aria-label="Cuộn bảng sang phải"
+              title="Cuộn sang phải"
+              className="inline-flex size-6 items-center justify-center rounded border border-line bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          className="overflow-x-auto bg-white custom-scrollbar"
+        >
+          <table
+            ref={tableRef}
+            className="w-max min-w-full border-separate border-spacing-0 text-left"
+          >
         <thead className="bg-canvas text-xs font-semibold uppercase tracking-wider text-muted">
           <tr>
             {columns.map((column, idx) => {
@@ -839,7 +883,15 @@ export function Table({
             ))
           )}
         </tbody>
-      </table>
+          </table>
+        </div>
+        {scrollState.canScrollRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-slate-900/10 to-transparent md:hidden"
+          />
+        )}
+      </div>
     </div>
   );
 }
