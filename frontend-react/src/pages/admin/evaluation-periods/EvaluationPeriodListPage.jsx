@@ -28,6 +28,7 @@ import {
   CreateButton,
   CancelButton,
   ConfirmButton,
+  SearchButton,
   ResetFilterButton,
   IconButton,
   ActionViewButton,
@@ -295,6 +296,12 @@ export default function EvaluationPeriodListPage() {
         setLoading(false)
       }
     }
+  }
+
+  const handleSearch = (e) => {
+    if (e) e.preventDefault()
+    setPage(1)
+    fetchPeriods()
   }
 
   const handleResetFilters = () => {
@@ -1089,10 +1096,13 @@ export default function EvaluationPeriodListPage() {
         </div>
       </div>
 
-      {/* Filter / Search Bar */}
-      <div className="p-4 rounded-xl border border-line bg-white shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-          <div className="lg:col-span-5">
+      {/* Filter / Search Bar (SRS Bảng 3-1: có đầy đủ Tìm kiếm & Xóa bộ lọc) */}
+      <form
+        onSubmit={handleSearch}
+        className="p-4 rounded-xl border border-line bg-white shadow-xs"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+          <div className="flex-1 min-w-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Tìm kiếm mã đợt / biểu mẫu / phạm vi
             </label>
@@ -1108,7 +1118,7 @@ export default function EvaluationPeriodListPage() {
             />
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="w-full lg:w-52 shrink-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo học kỳ
             </label>
@@ -1129,7 +1139,7 @@ export default function EvaluationPeriodListPage() {
             </select>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="w-full lg:w-44 shrink-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo trạng thái
             </label>
@@ -1149,17 +1159,23 @@ export default function EvaluationPeriodListPage() {
             </select>
           </div>
 
-          <div className="lg:col-span-2 flex items-end">
+          <div className="flex items-center gap-2 shrink-0">
+            <SearchButton
+              type="submit"
+              className="h-9 px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
+            >
+              Tìm kiếm
+            </SearchButton>
             <ResetFilterButton
               type="button"
               onClick={handleResetFilters}
-              className="h-9 w-full justify-center whitespace-nowrap border border-line bg-slate-50 hover:bg-slate-100 text-slate-700"
+              className="h-9 px-3.5 text-xs sm:text-sm whitespace-nowrap shrink-0 border border-line bg-slate-50 hover:bg-slate-100 text-slate-700"
             >
               Xóa bộ lọc
             </ResetFilterButton>
           </div>
         </div>
-      </div>
+      </form>
 
       {/* Main Table */}
       <div className="rounded-xl border border-line bg-white overflow-hidden shadow-xs">
