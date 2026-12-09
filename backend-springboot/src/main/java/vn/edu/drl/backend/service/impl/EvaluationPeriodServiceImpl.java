@@ -441,33 +441,74 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         }
 
         // =========================================================================
-        // Luồng 1a - Nhánh 2: Gia hạn chung toàn trường
+        // Luồng 1a - Nhánh 2: Gia hạn chung toàn trường (SRS §2.6.28, Bảng 2-57 luồng thay thế 2a–4a)
+        // Cho phép cập nhật riêng từng mốc hạn (SV / Lớp / Khoa) mà không bắt buộc đổi các mốc khác
         // =========================================================================
-        LocalDate newStudentDeadline = request.getNewStudentDeadline() != null ? request.getNewStudentDeadline() : request.getNewDeadline();
-        if (newStudentDeadline == null) {
-            newStudentDeadline = period.getStudentDeadline();
-        }
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        LocalDate today = LocalDate.now();
 
         LocalDate currentStudentDeadline = period.getStudentDeadline() != null ? period.getStudentDeadline() : period.getSubmissionDeadline();
-        if (newStudentDeadline != null && currentStudentDeadline != null && !newStudentDeadline.isAfter(currentStudentDeadline)) {
-            throw new RuntimeException("Hạn sinh viên nộp bài mới phải muộn hơn hạn hiện tại (" +
-                    currentStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
-        }
+        LocalDate currentClassDeadline = period.getClassDeadline();
+        LocalDate currentDeanDeadline = period.getDeanDeadline();
 
-        LocalDate newClassDeadline = request.getNewClassDeadline() != null ? request.getNewClassDeadline() : period.getClassDeadline();
+        LocalDate newStudentDeadline = request.getNewStudentDeadline() != null
+                ? request.getNewStudentDeadline()
+                : (request.getNewDeadline() != null ? request.getNewDeadline() : currentStudentDeadline);
+
+        LocalDate newClassDeadline = request.getNewClassDeadline() != null ? request.getNewClassDeadline() : currentClassDeadline;
         if (newClassDeadline == null && newStudentDeadline != null) {
             newClassDeadline = newStudentDeadline.plusDays(7);
         }
 
-        LocalDate newDeanDeadline = request.getNewDeanDeadline() != null ? request.getNewDeanDeadline() : period.getDeanDeadline();
+        LocalDate newDeanDeadline = request.getNewDeanDeadline() != null ? request.getNewDeanDeadline() : currentDeanDeadline;
         if (newDeanDeadline == null && newClassDeadline != null) {
             newDeanDeadline = newClassDeadline.plusDays(7);
         }
 
-        // Kiểm tra logic thứ tự BR-KCDRL-02
+        boolean studentChanged = !Objects.equals(newStudentDeadline, currentStudentDeadline);
+        boolean classChanged = !Objects.equals(newClassDeadline, currentClassDeadline);
+        boolean deanChanged = !Objects.equals(newDeanDeadline, currentDeanDeadline);
+
+        if (!studentChanged && !classChanged && !deanChanged) {
+            throw new RuntimeException("Vui lòng gia hạn ít nhất một mốc thời hạn (SV nộp bài, Lớp thẩm định hoặc Khoa phê duyệt) muộn hơn hạn hiện tại.");
+        }
+
+        if (studentChanged) {
+            if (currentStudentDeadline != null && newStudentDeadline.isBefore(currentStudentDeadline)) {
+                throw new RuntimeException("Hạn sinh viên nộp bài mới không được sớm hơn hạn hiện tại (" +
+                        currentStudentDeadline.format(fmt) + ").");
+            }
+            if (!newStudentDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn sinh viên nộp bài mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        if (classChanged) {
+            if (currentClassDeadline != null && newClassDeadline.isBefore(currentClassDeadline)) {
+                throw new RuntimeException("Hạn thẩm định của lớp mới không được sớm hơn hạn hiện tại (" +
+                        currentClassDeadline.format(fmt) + ").");
+            }
+            if (!newClassDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn thẩm định của lớp mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        if (deanChanged) {
+            if (currentDeanDeadline != null && newDeanDeadline.isBefore(currentDeanDeadline)) {
+                throw new RuntimeException("Hạn phê duyệt của khoa mới không được sớm hơn hạn hiện tại (" +
+                        currentDeanDeadline.format(fmt) + ").");
+            }
+            if (!newDeanDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn phê duyệt của khoa mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        // Kiểm tra logic thứ tự BR-KCDRL-02: Ngày bắt đầu -> SV -> Lớp -> Khoa
         validateTimelineOrder(period.getStartDate(), newStudentDeadline, newClassDeadline, newDeanDeadline);
 
-        LocalDate oldDeadline = period.getStudentDeadline();
         period.setStudentDeadline(newStudentDeadline);
         period.setSubmissionDeadline(newStudentDeadline);
         period.setClassDeadline(newClassDeadline);
@@ -482,28 +523,49 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         audit.setFromStatus(EvaluationPeriodStatus.DANG_MO.name());
         audit.setToStatus(EvaluationPeriodStatus.DANG_MO.name());
         audit.setNote("Gia hạn thời hạn chung toàn trường: SV nộp bài đến " +
-                (newStudentDeadline != null ? newStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "") +
-                ", Lớp duyệt đến " + (newClassDeadline != null ? newClassDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "") +
-                ", Khoa duyệt đến " + (newDeanDeadline != null ? newDeanDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : ""));
+                (newStudentDeadline != null ? newStudentDeadline.format(fmt) : "") +
+                ", Lớp duyệt đến " + (newClassDeadline != null ? newClassDeadline.format(fmt) : "") +
+                ", Khoa duyệt đến " + (newDeanDeadline != null ? newDeanDeadline.format(fmt) : ""));
         auditLogRepository.save(audit);
 
-        // Gửi thông báo gia hạn
+        // Gửi thông báo gia hạn tới đúng các đối tượng bị ảnh hưởng
         try {
-            String formattedDeadline = newStudentDeadline != null ? newStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "";
-            String title = "Gia hạn hạn nộp kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "");
+            List<String> updatedParts = new ArrayList<>();
+            if (studentChanged && newStudentDeadline != null) {
+                updatedParts.add("SV nộp bài đến " + newStudentDeadline.format(fmt));
+            }
+            if (classChanged && newClassDeadline != null) {
+                updatedParts.add("Lớp thẩm định đến " + newClassDeadline.format(fmt));
+            }
+            if (deanChanged && newDeanDeadline != null) {
+                updatedParts.add("Khoa phê duyệt đến " + newDeanDeadline.format(fmt));
+            }
+            String summary = String.join(", ", updatedParts);
+            String title = "Gia hạn thời hạn kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "");
             String content = "Kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "") +
-                    " đã được gia hạn hạn nộp đến ngày " + formattedDeadline;
+                    " đã được gia hạn: " + summary;
 
-            List<User> students = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY));
+            List<Role> targetRoles = new ArrayList<>();
+            if (studentChanged) targetRoles.add(Role.STUDENT);
+            if (studentChanged || classChanged) {
+                targetRoles.add(Role.CLASS_LEADER);
+                targetRoles.add(Role.CLASS_DEPUTY);
+            }
+            if (deanChanged) targetRoles.add(Role.DEAN);
+            if (targetRoles.isEmpty()) {
+                targetRoles = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY, Role.DEAN);
+            }
+
+            List<User> recipients = userRepository.findByRoleIn(targetRoles);
             notificationService.createBatchNotificationsAsync(
-                    students,
+                    recipients,
                     title,
                     content,
                     NotificationType.SYSTEM,
                     "/student/compose"
             );
         } catch (Exception e) {
-            log.error("Lỗi khi gửi thông báo gia hạn tới sinh viên: {}", e.getMessage());
+            log.error("Lỗi khi gửi thông báo gia hạn: {}", e.getMessage());
         }
 
         return getPeriodById(period.getId());

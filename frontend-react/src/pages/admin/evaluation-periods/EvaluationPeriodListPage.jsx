@@ -644,19 +644,75 @@ export default function EvaluationPeriodListPage() {
     setExtendError("")
 
     if (extendForm.extendScope === "ALL") {
-      if (!extendForm.newStudentDeadline) {
-        setExtendError("Vui lòng chọn hạn SV nộp bài mới")
+      const today = new Date().toISOString().split("T")[0]
+      const currentStudent = selectedPeriod?.studentDeadline || selectedPeriod?.submissionDeadline || ""
+      const currentClass = selectedPeriod?.classDeadline || ""
+      const currentDean = selectedPeriod?.deanDeadline || ""
+
+      const nextStudent = extendForm.newStudentDeadline || ""
+      const nextClass = extendForm.newClassDeadline || ""
+      const nextDean = extendForm.newDeanDeadline || ""
+
+      if (!nextStudent) {
+        setExtendError("Vui lòng chọn hạn SV nộp bài")
         return
       }
-      if (selectedPeriod?.studentDeadline && extendForm.newStudentDeadline <= selectedPeriod.studentDeadline) {
-        setExtendError(`Hạn SV nộp mới phải muộn hơn hạn hiện tại (${formatDate(selectedPeriod.studentDeadline)})`)
+      if (!nextClass) {
+        setExtendError("Vui lòng chọn hạn Lớp thẩm định")
         return
       }
-      if (extendForm.newClassDeadline && extendForm.newClassDeadline <= extendForm.newStudentDeadline) {
+      if (!nextDean) {
+        setExtendError("Vui lòng chọn hạn Khoa phê duyệt")
+        return
+      }
+
+      const studentChanged = nextStudent !== currentStudent
+      const classChanged = nextClass !== currentClass
+      const deanChanged = nextDean !== currentDean
+
+      if (!studentChanged && !classChanged && !deanChanged) {
+        setExtendError("Vui lòng gia hạn ít nhất một mốc thời hạn (SV, Lớp hoặc Khoa) muộn hơn hạn hiện tại")
+        return
+      }
+
+      if (studentChanged) {
+        if (currentStudent && nextStudent < currentStudent) {
+          setExtendError(`Hạn SV nộp mới không được sớm hơn hạn hiện tại (${formatDate(currentStudent)})`)
+          return
+        }
+        if (nextStudent <= today) {
+          setExtendError(`Hạn SV nộp mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (classChanged) {
+        if (currentClass && nextClass < currentClass) {
+          setExtendError(`Hạn Lớp thẩm định mới không được sớm hơn hạn hiện tại (${formatDate(currentClass)})`)
+          return
+        }
+        if (nextClass <= today) {
+          setExtendError(`Hạn Lớp thẩm định mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (deanChanged) {
+        if (currentDean && nextDean < currentDean) {
+          setExtendError(`Hạn Khoa phê duyệt mới không được sớm hơn hạn hiện tại (${formatDate(currentDean)})`)
+          return
+        }
+        if (nextDean <= today) {
+          setExtendError(`Hạn Khoa phê duyệt mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (nextClass <= nextStudent) {
         setExtendError("Hạn Lớp thẩm định phải sau Hạn SV nộp bài")
         return
       }
-      if (extendForm.newDeanDeadline && extendForm.newDeanDeadline <= extendForm.newClassDeadline) {
+      if (nextDean <= nextClass) {
         setExtendError("Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định")
         return
       }
@@ -1753,17 +1809,17 @@ export default function EvaluationPeriodListPage() {
           {extendForm.extendScope === "ALL" && (
             <div className="space-y-3 p-3.5 rounded-lg border border-line bg-white">
               <div className="text-xs text-slate-600">
-                Điều chỉnh các mốc thời hạn đánh giá chung cho toàn trường:
+                Điều chỉnh một hoặc nhiều mốc thời hạn cần gia hạn (có thể giữ nguyên các mốc không thay đổi, đảm bảo thứ tự SV → Lớp → Khoa):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    1. Hạn SV nộp bài mới <span className="text-brand">*</span>
+                    1. Hạn SV nộp bài
                   </label>
                   <input
                     type="date"
                     value={extendForm.newStudentDeadline}
-                    min={selectedPeriod?.studentDeadline || new Date().toISOString().split("T")[0]}
+                    min={selectedPeriod?.studentDeadline || selectedPeriod?.submissionDeadline || new Date().toISOString().split("T")[0]}
                     onChange={(e) => setExtendForm({ ...extendForm, newStudentDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
@@ -1774,12 +1830,18 @@ export default function EvaluationPeriodListPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    2. Hạn Lớp thẩm định mới
+                    2. Hạn Lớp thẩm định
                   </label>
                   <input
                     type="date"
                     value={extendForm.newClassDeadline}
-                    min={extendForm.newStudentDeadline}
+                    min={
+                      selectedPeriod?.classDeadline && extendForm.newStudentDeadline
+                        ? (selectedPeriod.classDeadline > extendForm.newStudentDeadline
+                            ? selectedPeriod.classDeadline
+                            : extendForm.newStudentDeadline)
+                        : (selectedPeriod?.classDeadline || extendForm.newStudentDeadline)
+                    }
                     onChange={(e) => setExtendForm({ ...extendForm, newClassDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
@@ -1790,12 +1852,18 @@ export default function EvaluationPeriodListPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    3. Hạn Khoa phê duyệt mới
+                    3. Hạn Khoa phê duyệt
                   </label>
                   <input
                     type="date"
                     value={extendForm.newDeanDeadline}
-                    min={extendForm.newClassDeadline}
+                    min={
+                      selectedPeriod?.deanDeadline && extendForm.newClassDeadline
+                        ? (selectedPeriod.deanDeadline > extendForm.newClassDeadline
+                            ? selectedPeriod.deanDeadline
+                            : extendForm.newClassDeadline)
+                        : (selectedPeriod?.deanDeadline || extendForm.newClassDeadline)
+                    }
                     onChange={(e) => setExtendForm({ ...extendForm, newDeanDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
