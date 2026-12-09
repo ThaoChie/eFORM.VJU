@@ -428,4 +428,95 @@ class EvaluationPeriodServiceImplTest {
         assertTrue(ex.getMessage().contains("không được sớm hơn hạn hiện tại"));
         verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
     }
+
+    @Test
+    void extendDeadline_onlyDeanDeadlineExtended_succeedsWithoutChangingStudentOrClass() {
+        LocalDate baseStart = LocalDate.now().minusDays(10);
+        LocalDate studentDl = LocalDate.now().minusDays(2); // already passed, kept unchanged
+        LocalDate classDl = LocalDate.now().plusDays(5);    // kept unchanged
+        LocalDate deanDl = LocalDate.now().plusDays(12);
+        LocalDate newDeanDl = LocalDate.now().plusDays(13); // extended by 1 day
+
+        period.setStatus(EvaluationPeriodStatus.DANG_MO);
+        period.setStartDate(baseStart);
+        period.setStudentDeadline(studentDl);
+        period.setSubmissionDeadline(studentDl);
+        period.setClassDeadline(classDl);
+        period.setDeanDeadline(deanDl);
+
+        ExtendDeadlineRequest req = new ExtendDeadlineRequest();
+        req.setExtendScope("ALL");
+        req.setNewStudentDeadline(studentDl); // unchanged
+        req.setNewClassDeadline(classDl);     // unchanged
+        req.setNewDeanDeadline(newDeanDl);    // extended by 1 day
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+        when(evaluationPeriodRepository.save(any(EvaluationPeriod.class))).thenReturn(period);
+        when(auditLogRepository.findByEvaluationPeriodIdOrderByCreatedAtDesc(100L)).thenReturn(List.of());
+        when(userRepository.findByRoleIn(anyList())).thenReturn(List.of(admin));
+
+        EvaluationPeriodResponse resp = service.extendDeadline(1L, 100L, req);
+
+        assertEquals(studentDl, resp.getStudentDeadline());
+        assertEquals(classDl, resp.getClassDeadline());
+        assertEquals(newDeanDl, resp.getDeanDeadline());
+        verify(evaluationPeriodRepository, times(1)).save(period);
+    }
+
+    @Test
+    void extendDeadline_deanDeadlineShortened_throwsError() {
+        LocalDate baseStart = LocalDate.now().minusDays(2);
+        LocalDate studentDl = LocalDate.now().plusDays(5);
+        LocalDate classDl = LocalDate.now().plusDays(11);
+        LocalDate deanDl = LocalDate.now().plusDays(20);
+
+        period.setStatus(EvaluationPeriodStatus.DANG_MO);
+        period.setStartDate(baseStart);
+        period.setStudentDeadline(studentDl);
+        period.setSubmissionDeadline(studentDl);
+        period.setClassDeadline(classDl);
+        period.setDeanDeadline(deanDl);
+
+        ExtendDeadlineRequest req = new ExtendDeadlineRequest();
+        req.setExtendScope("ALL");
+        req.setNewStudentDeadline(studentDl);
+        req.setNewClassDeadline(classDl);
+        req.setNewDeanDeadline(deanDl.minusDays(2)); // shortened
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.extendDeadline(1L, 100L, req));
+        assertTrue(ex.getMessage().contains("không được sớm hơn hạn hiện tại"));
+        verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
+    }
+
+    @Test
+    void extendDeadline_deanDeadlineNotInFuture_throwsError() {
+        LocalDate baseStart = LocalDate.now().minusDays(15);
+        LocalDate studentDl = LocalDate.now().minusDays(10);
+        LocalDate classDl = LocalDate.now().minusDays(5);
+        LocalDate deanDl = LocalDate.now().minusDays(2);
+
+        period.setStatus(EvaluationPeriodStatus.DANG_MO);
+        period.setStartDate(baseStart);
+        period.setStudentDeadline(studentDl);
+        period.setSubmissionDeadline(studentDl);
+        period.setClassDeadline(classDl);
+        period.setDeanDeadline(deanDl);
+
+        ExtendDeadlineRequest req = new ExtendDeadlineRequest();
+        req.setExtendScope("ALL");
+        req.setNewStudentDeadline(studentDl);
+        req.setNewClassDeadline(classDl);
+        req.setNewDeanDeadline(LocalDate.now()); // today, not in future
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.extendDeadline(1L, 100L, req));
+        assertTrue(ex.getMessage().contains("phải ở tương lai"));
+        verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
+    }
 }
