@@ -191,4 +191,122 @@ class EvaluationPeriodServiceImplTest {
         assertEquals(ScoreFormStatus.EXPIRED, draftForm.getStatus());
         assertTrue(draftForm.getIsLocked());
     }
+
+    @Test
+    void createPeriod_whenOverlapsActivePeriod_throwsConflictAndDoesNotSave() {
+        EvaluationPeriod activePeriod = EvaluationPeriod.builder()
+                .id(200L)
+                .periodCode("HK1_2026_ACTIVE")
+                .semester(semester)
+                .formVersion(formVersion)
+                .applicationScope("Toàn trường")
+                .startDate(LocalDate.of(2026, 12, 1))
+                .studentDeadline(LocalDate.of(2026, 12, 15))
+                .classDeadline(LocalDate.of(2026, 12, 22))
+                .deanDeadline(LocalDate.of(2026, 12, 29))
+                .submissionDeadline(LocalDate.of(2026, 12, 15))
+                .status(EvaluationPeriodStatus.DANG_MO)
+                .isLocked(false)
+                .createdBy(admin)
+                .build();
+
+        EvaluationPeriodRequest overlapReq = new EvaluationPeriodRequest();
+        overlapReq.setPeriodCode("OVERLAP_TEST_2026");
+        overlapReq.setSemesterId(10L);
+        overlapReq.setFormVersionId(20L);
+        overlapReq.setApplicationScope("Toàn trường");
+        overlapReq.setStartDate(LocalDate.of(2026, 12, 15));
+        overlapReq.setStudentDeadline(LocalDate.of(2026, 12, 20));
+        overlapReq.setClassDeadline(LocalDate.of(2026, 12, 24));
+        overlapReq.setDeanDeadline(LocalDate.of(2026, 12, 26));
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.existsByPeriodCode("OVERLAP_TEST_2026")).thenReturn(false);
+        when(semesterRepository.findById(10L)).thenReturn(Optional.of(semester));
+        when(formVersionRepository.findById(20L)).thenReturn(Optional.of(formVersion));
+        when(evaluationPeriodRepository.findByStatus(EvaluationPeriodStatus.DANG_MO)).thenReturn(List.of(activePeriod));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.createPeriod(1L, overlapReq));
+        assertTrue(ex.getMessage().contains("409 CONFLICT"));
+        assertTrue(ex.getMessage().contains("chồng lấn"));
+        verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
+    }
+
+    @Test
+    void createPeriod_whenNonOverlappingWithActivePeriod_succeeds() {
+        EvaluationPeriod activePeriod = EvaluationPeriod.builder()
+                .id(200L)
+                .periodCode("HK1_2026_ACTIVE")
+                .semester(semester)
+                .formVersion(formVersion)
+                .applicationScope("Toàn trường")
+                .startDate(LocalDate.of(2026, 12, 1))
+                .studentDeadline(LocalDate.of(2026, 12, 15))
+                .classDeadline(LocalDate.of(2026, 12, 22))
+                .deanDeadline(LocalDate.of(2026, 12, 29))
+                .submissionDeadline(LocalDate.of(2026, 12, 15))
+                .status(EvaluationPeriodStatus.DANG_MO)
+                .build();
+
+        EvaluationPeriodRequest futureReq = new EvaluationPeriodRequest();
+        futureReq.setPeriodCode("HK2_2027_FUTURE");
+        futureReq.setSemesterId(10L);
+        futureReq.setFormVersionId(20L);
+        futureReq.setApplicationScope("Toàn trường");
+        futureReq.setStartDate(LocalDate.of(2027, 1, 5));
+        futureReq.setStudentDeadline(LocalDate.of(2027, 1, 15));
+        futureReq.setClassDeadline(LocalDate.of(2027, 1, 20));
+        futureReq.setDeanDeadline(LocalDate.of(2027, 1, 25));
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.existsByPeriodCode("HK2_2027_FUTURE")).thenReturn(false);
+        when(semesterRepository.findById(10L)).thenReturn(Optional.of(semester));
+        when(formVersionRepository.findById(20L)).thenReturn(Optional.of(formVersion));
+        when(evaluationPeriodRepository.findByStatus(EvaluationPeriodStatus.DANG_MO)).thenReturn(List.of(activePeriod));
+        when(evaluationPeriodRepository.save(any(EvaluationPeriod.class))).thenReturn(period);
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+        when(auditLogRepository.findByEvaluationPeriodIdOrderByCreatedAtDesc(100L)).thenReturn(List.of());
+
+        EvaluationPeriodResponse created = service.createPeriod(1L, futureReq);
+        assertNotNull(created);
+        verify(evaluationPeriodRepository, times(1)).save(any(EvaluationPeriod.class));
+    }
+
+    @Test
+    void updatePeriod_whenOverlapsActivePeriod_throwsConflictAndDoesNotSave() {
+        EvaluationPeriod activePeriod = EvaluationPeriod.builder()
+                .id(200L)
+                .periodCode("HK1_2026_ACTIVE")
+                .semester(semester)
+                .formVersion(formVersion)
+                .applicationScope("Toàn trường")
+                .startDate(LocalDate.of(2026, 12, 1))
+                .studentDeadline(LocalDate.of(2026, 12, 15))
+                .classDeadline(LocalDate.of(2026, 12, 22))
+                .deanDeadline(LocalDate.of(2026, 12, 29))
+                .submissionDeadline(LocalDate.of(2026, 12, 15))
+                .status(EvaluationPeriodStatus.DANG_MO)
+                .build();
+
+        EvaluationPeriodRequest overlapReq = new EvaluationPeriodRequest();
+        overlapReq.setPeriodCode("DRL_HK1_2026");
+        overlapReq.setSemesterId(10L);
+        overlapReq.setFormVersionId(20L);
+        overlapReq.setApplicationScope("Toàn trường");
+        overlapReq.setStartDate(LocalDate.of(2026, 12, 15));
+        overlapReq.setStudentDeadline(LocalDate.of(2026, 12, 20));
+        overlapReq.setClassDeadline(LocalDate.of(2026, 12, 24));
+        overlapReq.setDeanDeadline(LocalDate.of(2026, 12, 26));
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(evaluationPeriodRepository.findById(100L)).thenReturn(Optional.of(period));
+        when(semesterRepository.findById(10L)).thenReturn(Optional.of(semester));
+        when(formVersionRepository.findById(20L)).thenReturn(Optional.of(formVersion));
+        when(evaluationPeriodRepository.findByStatus(EvaluationPeriodStatus.DANG_MO)).thenReturn(List.of(activePeriod));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> service.updatePeriod(1L, 100L, overlapReq));
+        assertTrue(ex.getMessage().contains("409 CONFLICT"));
+        assertTrue(ex.getMessage().contains("chồng lấn"));
+        verify(evaluationPeriodRepository, never()).save(any(EvaluationPeriod.class));
+    }
 }

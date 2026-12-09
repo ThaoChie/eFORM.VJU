@@ -384,6 +384,19 @@ export default function EvaluationPeriodListPage() {
     }
   }, [createModalOpen, availableFormVersions, createForm.formVersionId])
 
+  // Kiểm tra chồng lấn khoảng thời gian [startDate, deanDeadline] với kỳ đang mở (DANG_MO)
+  const findOverlappingActivePeriod = (startDate, deanDeadline, excludeId = null) => {
+    if (!startDate || !deanDeadline) return null
+    return (periods || []).find((p) => {
+      if (p.status !== "DANG_MO") return false
+      if (excludeId != null && String(p.id) === String(excludeId)) return false
+      const activeStart = p.startDate
+      const activeEnd = p.deanDeadline || p.classDeadline || p.studentDeadline || p.submissionDeadline
+      if (!activeStart || !activeEnd) return false
+      return startDate <= activeEnd && deanDeadline >= activeStart
+    })
+  }
+
   // Handle Create Period
   const handleCreatePeriod = async (e) => {
     e.preventDefault()
@@ -414,6 +427,17 @@ export default function EvaluationPeriodListPage() {
       errors.deanDeadline = "Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định"
     }
 
+    // Kiểm tra chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE)
+    if (Object.keys(errors).length === 0) {
+      const overlapping = findOverlappingActivePeriod(createForm.startDate, createForm.deanDeadline)
+      if (overlapping) {
+        const activeEnd = overlapping.deanDeadline || overlapping.classDeadline || overlapping.studentDeadline || overlapping.submissionDeadline
+        const msg = `Khoảng thời gian kỳ chấm (${formatDate(createForm.startDate)} – ${formatDate(createForm.deanDeadline)}) bị chồng lấn với kỳ đang mở '${overlapping.periodCode}' (${formatDate(overlapping.startDate)} – ${formatDate(activeEnd)}). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động.`
+        errors.form = msg
+        toast.error(msg)
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setCreateErrors(errors)
       return
@@ -439,6 +463,7 @@ export default function EvaluationPeriodListPage() {
     } catch (err) {
       const msg = err.response?.data?.message || err.message || "Lỗi tạo kỳ chấm"
       setCreateErrors({ form: msg })
+      toast.error(msg)
     } finally {
       setCreating(false)
     }
@@ -500,6 +525,16 @@ export default function EvaluationPeriodListPage() {
       errors.deanDeadline = "Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định"
     }
 
+    if (Object.keys(errors).length === 0) {
+      const overlapping = findOverlappingActivePeriod(editForm.startDate, editForm.deanDeadline, editForm.id)
+      if (overlapping) {
+        const activeEnd = overlapping.deanDeadline || overlapping.classDeadline || overlapping.studentDeadline || overlapping.submissionDeadline
+        const msg = `Khoảng thời gian kỳ chấm (${formatDate(editForm.startDate)} – ${formatDate(editForm.deanDeadline)}) bị chồng lấn với kỳ đang mở '${overlapping.periodCode}' (${formatDate(overlapping.startDate)} – ${formatDate(activeEnd)}). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động.`
+        errors.form = msg
+        toast.error(msg)
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors)
       return
@@ -525,6 +560,7 @@ export default function EvaluationPeriodListPage() {
     } catch (err) {
       const msg = err.response?.data?.message || err.message || "Lỗi cập nhật kỳ chấm"
       setEditErrors({ form: msg })
+      toast.error(msg)
     } finally {
       setUpdating(false)
     }

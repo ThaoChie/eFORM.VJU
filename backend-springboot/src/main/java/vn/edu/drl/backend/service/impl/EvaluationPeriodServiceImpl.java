@@ -126,6 +126,9 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         // 3. Kiểm tra các mốc thời hạn tuần tự
         validateTimelineOrder(startDate, studentDeadline, classDeadline, deanDeadline);
 
+        // 3.1. Kiểm tra không chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE / DANG_MO) theo SRS §2.6.28
+        validateNoActivePeriodOverlap(startDate, deanDeadline, null);
+
         // 4. Kiểm tra phạm vi Theo khoa
         String scope = request.getApplicationScope() != null ? request.getApplicationScope().trim() : "Toàn trường";
         String applicableDeptStr = null;
@@ -207,6 +210,9 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
 
         // Kiểm tra thứ tự tuần tự
         validateTimelineOrder(startDate, studentDeadline, classDeadline, deanDeadline);
+
+        // Kiểm tra không chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE / DANG_MO) theo SRS §2.6.28
+        validateNoActivePeriodOverlap(startDate, deanDeadline, id);
 
         String scope = request.getApplicationScope() != null ? request.getApplicationScope().trim() : "Toàn trường";
         String applicableDeptStr = null;
@@ -674,6 +680,51 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         }
         if (!dean.isAfter(classRev)) {
             throw new RuntimeException("Thời hạn không hợp lệ: Hạn phê duyệt của khoa (" + dean + ") phải sau hạn thẩm định của lớp (" + classRev + ").");
+        }
+    }
+
+    /**
+     * Kiểm tra không cho phép tạo/cập nhật kỳ chấm có khoảng thời gian chồng lấn với kỳ đang ở trạng thái ACTIVE (DANG_MO)
+     * theo SRS §2.6.28 (Bảng 2-57).
+     */
+    private void validateNoActivePeriodOverlap(LocalDate newStart, LocalDate newEnd, Long excludePeriodId) {
+        if (newStart == null || newEnd == null) {
+            return;
+        }
+        List<EvaluationPeriod> activePeriods = evaluationPeriodRepository.findByStatus(EvaluationPeriodStatus.DANG_MO);
+        if (activePeriods == null || activePeriods.isEmpty()) {
+            return;
+        }
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        for (EvaluationPeriod active : activePeriods) {
+            if (excludePeriodId != null && excludePeriodId.equals(active.getId())) {
+                continue;
+            }
+            LocalDate activeStart = active.getStartDate() != null
+                    ? active.getStartDate()
+                    : (active.getCreatedAt() != null
+                        ? LocalDate.ofInstant(active.getCreatedAt(), java.time.ZoneId.systemDefault())
+                        : null);
+            LocalDate activeEnd = active.getDeanDeadline() != null
+                    ? active.getDeanDeadline()
+                    : (active.getClassDeadline() != null
+                        ? active.getClassDeadline()
+                        : (active.getStudentDeadline() != null ? active.getStudentDeadline() : active.getSubmissionDeadline()));
+
+            if (activeStart == null || activeEnd == null) {
+                continue;
+            }
+
+            boolean isOverlapping = !newStart.isAfter(activeEnd) && !newEnd.isBefore(activeStart);
+            if (isOverlapping) {
+                String activeCode = active.getPeriodCode() != null ? active.getPeriodCode() : ("#" + active.getId());
+                throw new RuntimeException(
+                        "409 CONFLICT: Khoảng thời gian kỳ chấm (" + newStart.format(fmt) + " – " + newEnd.format(fmt) +
+                        ") bị chồng lấn với kỳ đang mở '" + activeCode + "' (" +
+                        activeStart.format(fmt) + " – " + activeEnd.format(fmt) +
+                        "). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động."
+                );
+            }
         }
     }
 

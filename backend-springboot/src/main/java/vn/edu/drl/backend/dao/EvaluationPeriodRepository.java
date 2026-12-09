@@ -15,6 +15,8 @@ public interface EvaluationPeriodRepository extends JpaRepository<EvaluationPeri
     
     Optional<EvaluationPeriod> findFirstByStatusOrderByCreatedAtDesc(EvaluationPeriodStatus status);
 
+    List<EvaluationPeriod> findByStatus(EvaluationPeriodStatus status);
+
     Optional<EvaluationPeriod> findTopByOrderByCreatedAtDesc();
 
     Optional<EvaluationPeriod> findFirstBySemesterIdOrderByCreatedAtDesc(Long semesterId);
