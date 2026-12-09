@@ -323,36 +323,76 @@ export default function EvaluationPeriodListPage() {
     fetchPeriods()
   }, [searchTerm, semesterFilter, statusFilter])
 
+  // Danh sách các phiên bản biểu mẫu ở trạng thái ACTIVE (BR-KCDRL-03)
+  const activeFormVersions = useMemo(
+    () => (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE"),
+    [options.formVersions]
+  )
+
+  // Tập ID học kỳ đã có phiên bản biểu mẫu ACTIVE gắn riêng
+  const semesterIdsWithActiveForm = useMemo(
+    () =>
+      new Set(
+        activeFormVersions
+          .map((fv) => (fv.semesterId != null ? String(fv.semesterId) : null))
+          .filter(Boolean)
+      ),
+    [activeFormVersions]
+  )
+
+  const semestersWithActiveForm = useMemo(
+    () => (options.semesters || []).filter((s) => semesterIdsWithActiveForm.has(String(s.id))),
+    [options.semesters, semesterIdsWithActiveForm]
+  )
+
+  // Ưu tiên chọn học kỳ mặc định đã có biểu mẫu ACTIVE; không tự chọn học kỳ không có biểu mẫu hợp lệ
+  const pickDefaultSemester = (semesters = [], formVersions = []) => {
+    if (!Array.isArray(semesters) || semesters.length === 0) return null
+    const activeForms = (formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
+    const semIdsWithForm = new Set(
+      activeForms
+        .map((fv) => (fv.semesterId != null ? String(fv.semesterId) : null))
+        .filter(Boolean)
+    )
+    const hasGlobalActiveForm = activeForms.some((fv) => fv.semesterId == null)
+
+    const activeWithForm = semesters.find((s) => s.isActive && semIdsWithForm.has(String(s.id)))
+    if (activeWithForm) return activeWithForm
+
+    const anyWithForm = semesters.find((s) => semIdsWithForm.has(String(s.id)))
+    if (anyWithForm) return anyWithForm
+
+    if (hasGlobalActiveForm) {
+      return semesters.find((s) => s.isActive) || semesters[0]
+    }
+
+    return null
+  }
+
   // Hiển thị đầy đủ tất cả phiên bản biểu mẫu hợp lệ (ACTIVE), ưu tiên phiên bản cùng học kỳ lên đầu
   const availableFormVersions = useMemo(() => {
-    const activeList = (options.formVersions || []).filter(
-      (fv) => !fv.status || fv.status === "ACTIVE"
-    )
-    if (!createForm.semesterId) return activeList
-    return [...activeList].sort((a, b) => {
+    if (!createForm.semesterId) return activeFormVersions
+    return [...activeFormVersions].sort((a, b) => {
       const aMatch = String(a.semesterId) === String(createForm.semesterId) ? 0 : 1
       const bMatch = String(b.semesterId) === String(createForm.semesterId) ? 0 : 1
       return aMatch - bMatch
     })
-  }, [options.formVersions, createForm.semesterId])
+  }, [activeFormVersions, createForm.semesterId])
 
   // Hiển thị đầy đủ phiên bản biểu mẫu hợp lệ (ACTIVE) trong modal chỉnh sửa
   const availableFormVersionsForEdit = useMemo(() => {
-    const activeList = (options.formVersions || []).filter(
-      (fv) => !fv.status || fv.status === "ACTIVE"
-    )
-    if (!editForm.semesterId) return activeList
-    return [...activeList].sort((a, b) => {
+    if (!editForm.semesterId) return activeFormVersions
+    return [...activeFormVersions].sort((a, b) => {
       const aMatch = String(a.semesterId) === String(editForm.semesterId) ? 0 : 1
       const bMatch = String(b.semesterId) === String(editForm.semesterId) ? 0 : 1
       return aMatch - bMatch
     })
-  }, [options.formVersions, editForm.semesterId])
+  }, [activeFormVersions, editForm.semesterId])
 
   // Open Create Modal
   const handleOpenCreateModal = () => {
-    const defaultSemester = options.semesters?.find((s) => s.isActive)?.id || options.semesters?.[0]?.id || ""
-    const semObj = options.semesters?.find((s) => String(s.id) === String(defaultSemester))
+    const semObj = pickDefaultSemester(options.semesters, options.formVersions)
+    const defaultSemester = semObj?.id || ""
     const today = new Date().toISOString().split("T")[0]
     
     // Gợi ý ngày mặc định
@@ -366,7 +406,7 @@ export default function EvaluationPeriodListPage() {
     d3.setDate(d3.getDate() + 7)
     const deanDeadline = d3.toISOString().split("T")[0]
 
-    const suggestedCode = semObj ? (semObj.semesterCode || `HK${semObj.id}_${semObj.academicYear?.replace("-", "_")}`) : "HK1_2026_2027"
+    const suggestedCode = semObj ? (semObj.semesterCode || `HK${semObj.id}_${semObj.academicYear?.replace("-", "_")}`) : ""
     const activeForms = (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
     const matchedForm =
       activeForms.find((fv) => defaultSemester && String(fv.semesterId) === String(defaultSemester)) ||
@@ -390,14 +430,18 @@ export default function EvaluationPeriodListPage() {
     loadFormOptions()
   }
 
-  // Tự động chọn học kỳ mặc định nếu danh mục mới tải xong khi modal đang mở
+  // Tự động chọn học kỳ mặc định có biểu mẫu ACTIVE nếu danh mục mới tải xong khi modal đang mở
   useEffect(() => {
     if (createModalOpen && !createForm.semesterId && options.semesters?.length > 0) {
-      const defaultSem = options.semesters.find((s) => s.isActive) || options.semesters[0]
+      const defaultSem = pickDefaultSemester(options.semesters, options.formVersions)
       if (defaultSem) {
+        const matchedForm =
+          activeFormVersions.find((fv) => String(fv.semesterId) === String(defaultSem.id)) ||
+          activeFormVersions[0]
         setCreateForm((prev) => ({
           ...prev,
           semesterId: String(defaultSem.id),
+          formVersionId: prev.formVersionId || (matchedForm ? String(matchedForm.id) : ""),
           periodCode:
             prev.periodCode ||
             defaultSem.semesterCode ||
@@ -405,7 +449,7 @@ export default function EvaluationPeriodListPage() {
         }))
       }
     }
-  }, [createModalOpen, createForm.semesterId, options.semesters])
+  }, [createModalOpen, createForm.semesterId, options.semesters, options.formVersions, activeFormVersions])
 
   // Auto-select active form version when availableFormVersions updates
   useEffect(() => {
@@ -1379,11 +1423,16 @@ export default function EvaluationPeriodListPage() {
                 className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
               >
                 <option value="">-- Chọn học kỳ --</option>
-                {options.semesters?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.semesterName} ({s.academicYear}) {s.isActive ? "• [Đang kích hoạt]" : ""}
-                  </option>
-                ))}
+                {options.semesters?.map((s) => {
+                  const hasForm = semesterIdsWithActiveForm.has(String(s.id))
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.semesterName} ({s.academicYear})
+                      {hasForm ? " • [Có biểu mẫu ACTIVE]" : ""}
+                      {s.isActive ? " • [Đang kích hoạt]" : ""}
+                    </option>
+                  )
+                })}
               </select>
               {createErrors.semesterId && (
                 <span className="block mt-1 text-xs text-brand">{createErrors.semesterId}</span>
@@ -1412,10 +1461,44 @@ export default function EvaluationPeriodListPage() {
                   </option>
                 ))}
               </select>
-              {availableFormVersions.length === 0 && (
-                <span className="block mt-1 text-xs text-amber-600">
-                  Chưa có phiên bản biểu mẫu đang có hiệu lực nào trong hệ thống.
-                </span>
+              {availableFormVersions.length === 0 ? (
+                <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                  Chưa có phiên bản biểu mẫu ở trạng thái <strong>ACTIVE</strong> trong hệ thống. Vui lòng kích hoạt biểu mẫu tại mục <strong>Phiên bản biểu mẫu</strong> trước khi tạo kỳ chấm.
+                </div>
+              ) : (
+                createForm.semesterId &&
+                !semesterIdsWithActiveForm.has(String(createForm.semesterId)) &&
+                semestersWithActiveForm.length > 0 && (
+                  <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-800 space-y-1.5">
+                    <div>
+                      Học kỳ đang chọn chưa có phiên bản biểu mẫu <strong>ACTIVE</strong> gắn riêng. Bạn có thể dùng biểu mẫu ACTIVE hiện có ở trên hoặc chuyển sang học kỳ đã có biểu mẫu hiệu lực:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {semestersWithActiveForm.map((sem) => (
+                        <button
+                          key={sem.id}
+                          type="button"
+                          onClick={() => {
+                            const matched =
+                              activeFormVersions.find((fv) => String(fv.semesterId) === String(sem.id)) ||
+                              activeFormVersions[0]
+                            setCreateForm((prev) => ({
+                              ...prev,
+                              semesterId: String(sem.id),
+                              formVersionId: matched ? String(matched.id) : prev.formVersionId,
+                              periodCode:
+                                sem.semesterCode ||
+                                `HK${sem.id}_${sem.academicYear?.replace("-", "_")}`,
+                            }))
+                          }}
+                          className="inline-flex items-center rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer transition"
+                        >
+                          Chọn {sem.semesterName} ({sem.academicYear})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
               )}
               {createErrors.formVersionId && (
                 <span className="block mt-1 text-xs text-brand">{createErrors.formVersionId}</span>
