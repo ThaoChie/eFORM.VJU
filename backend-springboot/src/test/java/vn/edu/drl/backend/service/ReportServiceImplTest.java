@@ -153,8 +153,13 @@ class ReportServiceImplTest {
         InputStreamResource zip = service.exportProofsZip(100L);
         assertNotNull(zip);
 
-        form.setPdfFileUrl("signed.pdf");
+        form.setStatus(ScoreFormStatus.DRAFT);
         when(scoreFormRepository.findById(100L)).thenReturn(Optional.of(form));
-        assertEquals("signed.pdf", service.getSignedPdfUrl(100L));
+        assertThrows(RuntimeException.class, () -> service.getSignedPdfUrl(100L));
+
+        form.setStatus(ScoreFormStatus.DEAN_APPROVED);
+        form.setPdfFileUrl("signed.pdf");
+        when(storageService.getPresignedUrl("signed-pdfs", "signed.pdf")).thenReturn("https://minio/presigned/signed.pdf");
+        assertEquals("https://minio/presigned/signed.pdf", service.getSignedPdfUrl(100L));
     }
 }

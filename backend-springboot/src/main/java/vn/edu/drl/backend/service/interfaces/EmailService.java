@@ -14,8 +14,14 @@ public interface EmailService {
     // Luồng 1.2: Yêu cầu đặt lại mật khẩu (OTP / Token)
     void sendPasswordResetEmail(User user, String otp, String resetToken);
 
+    // EML-02: Thông báo đổi mật khẩu thành công
+    void sendPasswordChangedEmail(User user);
+
     // Luồng 1.3: Gửi thông báo cấp quyền thay đổi chữ ký số cá nhân
     void sendSignaturePermissionEmail(User user, Instant expiry);
+
+    // EML-03: Thông báo thay đổi chữ ký số cá nhân
+    void sendSignatureChangedEmail(User user, String fingerprint);
 
     // Luồng 2.1: Mở kỳ đánh giá rèn luyện mới
     void sendNewEvaluationPeriodEmail(List<User> recipients, EvaluationPeriod period);

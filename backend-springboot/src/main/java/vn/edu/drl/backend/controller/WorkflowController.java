@@ -27,7 +27,7 @@ public class WorkflowController {
     private final WorkflowService workflowService;
 
     @GetMapping("/pending-queue")
-    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'CLASS_DEPUTY', 'DEAN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ApiResponse<PageWrapper<WorkflowQueueItemResponse>> getPendingQueue(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
@@ -38,14 +38,14 @@ public class WorkflowController {
     }
 
     @GetMapping("/forms/{id}")
-    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'CLASS_DEPUTY', 'DEAN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ApiResponse<WorkflowDetailResponse> getFormDetail(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ApiResponse.success(workflowService.getFormDetail(userId, id));
     }
 
     @PostMapping("/{id}/class/approve")
-    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'CLASS_DEPUTY', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'ADMIN')")
     public ApiResponse<Void> classApprove(@PathVariable Long id, @Valid @RequestBody ClassApproveRequest request, HttpServletRequest httpRequest) {
         Long userId = SecurityUtils.getCurrentUserId();
         String ipAddress = httpRequest.getRemoteAddr();
@@ -61,7 +61,7 @@ public class WorkflowController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'CLASS_DEPUTY', 'DEAN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ApiResponse<Void> rejectForm(@PathVariable Long id, @RequestBody RejectRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         workflowService.rejectForm(userId, id, request);
@@ -71,6 +71,14 @@ public class WorkflowController {
     @PostMapping("/dean/approve-batch")
     @PreAuthorize("hasRole('DEAN')")
     public ApiResponse<DeanApproveBatchResponse> deanApproveBatch(@Valid @RequestBody DeanApproveBatchRequest request, HttpServletRequest httpRequest) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        String ipAddress = httpRequest.getRemoteAddr();
+        return ApiResponse.success(workflowService.deanApproveBatch(userId, request, ipAddress));
+    }
+
+    @PostMapping("/dean/retry-batch")
+    @PreAuthorize("hasRole('DEAN')")
+    public ApiResponse<DeanApproveBatchResponse> deanRetryBatch(@Valid @RequestBody DeanApproveBatchRequest request, HttpServletRequest httpRequest) {
         Long userId = SecurityUtils.getCurrentUserId();
         String ipAddress = httpRequest.getRemoteAddr();
         return ApiResponse.success(workflowService.deanApproveBatch(userId, request, ipAddress));

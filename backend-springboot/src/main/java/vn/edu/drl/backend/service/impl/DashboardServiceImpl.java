@@ -33,7 +33,7 @@ public class DashboardServiceImpl implements DashboardService {
     private final NotificationRepository notificationRepository;
     private final EvaluationPeriodRepository evaluationPeriodRepository;
 
-    private static final List<Role> STUDENT_ROLES = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY);
+    private static final List<Role> STUDENT_ROLES = List.of(Role.STUDENT, Role.CLASS_LEADER);
 
     @Override
     @Transactional(readOnly = true)
@@ -47,7 +47,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<Department> allDepts = departmentRepository.findAll();
 
         // 1. Tối ưu: Lấy danh sách cán bộ văn phòng và chức vụ một lần duy nhất (In-Memory Lookup)
-        List<User> officeHolders = userRepository.findByRoleIn(List.of(Role.CLASS_LEADER, Role.CLASS_DEPUTY, Role.DEAN));
+        List<User> officeHolders = userRepository.findByRoleIn(List.of(Role.CLASS_LEADER, Role.DEAN));
         Set<Long> classesWithDeputy = new HashSet<>();
         Set<Long> classesWithLeader = new HashSet<>();
         Set<Long> deptsWithDean = new HashSet<>();
@@ -57,10 +57,12 @@ public class DashboardServiceImpl implements DashboardService {
             if (u.getSignatureSpecimenUrl() == null || u.getSignatureSpecimenUrl().trim().isEmpty()) {
                 withoutSig++;
             }
-            if (u.getRole() == Role.CLASS_DEPUTY && u.getClassEntity() != null) {
-                classesWithDeputy.add(u.getClassEntity().getId());
-            } else if (u.getRole() == Role.CLASS_LEADER && u.getClassEntity() != null) {
-                classesWithLeader.add(u.getClassEntity().getId());
+            if (u.getRole() == Role.CLASS_LEADER && u.getClassEntity() != null) {
+                if ("Lớp phó".equalsIgnoreCase(u.getPositionTitle())) {
+                    classesWithDeputy.add(u.getClassEntity().getId());
+                } else {
+                    classesWithLeader.add(u.getClassEntity().getId());
+                }
             } else if (u.getRole() == Role.DEAN && u.getDepartment() != null) {
                 deptsWithDean.add(u.getDepartment().getId());
             }
@@ -365,7 +367,7 @@ public class DashboardServiceImpl implements DashboardService {
     public StudentDashboardResponse getStudentDashboard(Long userId) {
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("NOT_FOUND"));
         boolean hasSig = user.getSignatureSpecimenUrl() != null && !user.getSignatureSpecimenUrl().trim().isEmpty();
-        boolean isLeader = user.getRole() == Role.CLASS_LEADER || user.getRole() == Role.CLASS_DEPUTY;
+        boolean isLeader = user.getRole() == Role.CLASS_LEADER;
         long pendingReviews = 0;
         if (isLeader && user.getClassEntity() != null) {
             pendingReviews = scoreFormRepository.countByStatusAndStudentClassEntityId(ScoreFormStatus.SUBMITTED, user.getClassEntity().getId());

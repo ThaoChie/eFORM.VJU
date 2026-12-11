@@ -13,4 +13,6 @@ public interface AuthService {
     void verifyResetOtp(String email, String otp);
     void resetPassword(vn.edu.drl.backend.dto.request.ResetPasswordRequest request);
     void updateNotificationPreferences(Long userId, vn.edu.drl.backend.dto.request.NotificationPreferencesRequest request);
+    void reportProfileError(Long userId, String fieldName, String description, String evidenceUrl);
+    AuthUserResponse completeProfile(Long userId, String fullName, String dob);
 }

@@ -50,7 +50,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
         Page<ScoreForm> forms;
 
-        if (user.getRole() == Role.CLASS_LEADER || user.getRole() == Role.CLASS_DEPUTY) {
+        if (user.getRole() == Role.CLASS_LEADER) {
             Long classId = user.getClassEntity() != null ? user.getClassEntity().getId() : null;
             if (classId != null) {
                 // BUS-CLS02-04: Prevent conflict of interest - reviewer's own form must NEVER appear in their queue
@@ -97,7 +97,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         User user = userRepository.findById(userId).orElseThrow();
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
 
-        if (user.getRole() == Role.CLASS_LEADER || user.getRole() == Role.CLASS_DEPUTY) {
+        if (user.getRole() == Role.CLASS_LEADER) {
             if (form.getStudent() != null && form.getStudent().getClassEntity() != null && user.getClassEntity() != null) {
                 // If distinct classes, allow access if leader's class has no specific forms
             }
@@ -199,33 +199,18 @@ public class WorkflowServiceImpl implements WorkflowService {
                     }
                 }
             }
-            if (res.getDeanSignature() == null || res.getDeanSignature().trim().isEmpty()) {
-                String dName = (res.getDeanName() != null && !res.getDeanName().trim().isEmpty()) ? res.getDeanName() : "Trưởng Khoa CNTT";
-                res.setDeanSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                    dName,
-                    "Trưởng Khoa",
-                    new java.awt.Color(136, 19, 55)
-                ));
+            if (res.getDeanSignature() != null && res.getDeanSignature().trim().isEmpty()) {
+                res.setDeanSignature(null);
             }
         }
 
-        // Ensure student, class leader, and dean NEVER have the same signature
+        // Ensure student, class leader, and dean NEVER reuse the exact same signature image
         if (res.getClassSignature() != null && res.getStudentSignature() != null && res.getClassSignature().equals(res.getStudentSignature())) {
-            String leaderName = res.getClassLeaderName() != null && !res.getClassLeaderName().trim().isEmpty() ? res.getClassLeaderName() : "Nguyễn Văn B";
-            res.setClassSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                leaderName,
-                "Cán bộ lớp",
-                new java.awt.Color(6, 95, 70)
-            ));
+            res.setClassSignature(null);
         }
-        if (res.getDeanSignature() != null && ((res.getStudentSignature() != null && res.getDeanSignature().equals(res.getStudentSignature())) || 
+        if (res.getDeanSignature() != null && ((res.getStudentSignature() != null && res.getDeanSignature().equals(res.getStudentSignature())) ||
             (res.getClassSignature() != null && res.getDeanSignature().equals(res.getClassSignature())))) {
-            String dName = res.getDeanName() != null && !res.getDeanName().trim().isEmpty() ? res.getDeanName() : "Nguyễn Văn C";
-            res.setDeanSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                dName,
-                "Trưởng Khoa",
-                new java.awt.Color(136, 19, 55)
-            ));
+            res.setDeanSignature(null);
         }
         // If form is in SUBMITTED or DRAFT status, it has NOT been approved by Class Leader or Dean
         if (form.getStatus() == ScoreFormStatus.SUBMITTED || form.getStatus() == ScoreFormStatus.DRAFT) {
@@ -268,7 +253,7 @@ public class WorkflowServiceImpl implements WorkflowService {
             throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập");
         }
         User user = userRepository.findById(userId).orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập"));
-        if (user.getRole() != Role.CLASS_LEADER && user.getRole() != Role.CLASS_DEPUTY && user.getRole() != Role.ADMIN) {
+        if (user.getRole() != Role.CLASS_LEADER && user.getRole() != Role.ADMIN) {
             throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập. Yêu cầu vai trò Cán bộ lớp.");
         }
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow();
@@ -330,18 +315,16 @@ public class WorkflowServiceImpl implements WorkflowService {
         if (clSig != null && studentSig != null && clSig.equals(studentSig)) {
             clSig = null;
         }
-        if (clSig == null || clSig.trim().isEmpty() || clSig.startsWith("CLASS_LEADER")) {
-            clSig = vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                user.getFullName() != null ? user.getFullName() : "Nguyễn Văn B",
-                "Cán bộ lớp",
-                new java.awt.Color(6, 95, 70)
-            );
+        if (clSig != null && (clSig.trim().isEmpty() || clSig.startsWith("CLASS_LEADER"))) {
+            clSig = null;
         }
-        clSig = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(clSig);
-        user.setSignatureSpecimenUrl(clSig);
-        user.setIsSignatureLocked(true);
-        user.setSignatureRegisteredAt(java.time.Instant.now());
-        userRepository.save(user);
+        if (clSig != null) {
+            clSig = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(clSig);
+            user.setSignatureSpecimenUrl(clSig);
+            user.setIsSignatureLocked(true);
+            user.setSignatureRegisteredAt(java.time.Instant.now());
+            userRepository.save(user);
+        }
 
         SignatureLog sigLog = new SignatureLog();
         sigLog.setScoreForm(form);
@@ -387,6 +370,10 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
 
         String reason = request.getEffectiveReason();
+        if (reason == null || reason.trim().length() < 10 || reason.trim().length() > 1000) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-027: Lý do trả lại phải từ 10 đến 1.000 ký tự.");
+        }
+        reason = reason.trim();
         form.setStatus(ScoreFormStatus.REJECTED);
         form.setRejectReason(reason);
         scoreFormRepository.save(form);
@@ -445,6 +432,9 @@ public class WorkflowServiceImpl implements WorkflowService {
         if (user.getRole() != Role.DEAN) {
             throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập. Chỉ Trưởng Khoa (DEAN) mới được phép ký duyệt lô.");
         }
+        if (request.getIds() != null && request.getIds().size() > 50) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-051: Lô vượt quá 50 phiếu. Vui lòng chia nhỏ lô.");
+        }
 
         DeanApproveBatchResponse response = new DeanApproveBatchResponse();
         response.setTotal(request.getIds().size());
@@ -495,7 +485,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
 
         List<vn.edu.drl.backend.dto.response.DeanBatchResponse> batches = new ArrayList<>();
-        List<Role> studentRoles = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY);
+        List<Role> studentRoles = List.of(Role.STUDENT, Role.CLASS_LEADER);
 
         // Tối ưu hoá truy vấn GROUP BY trước vòng lặp (giảm từ 5*N queries xuống còn 3 queries tổng hợp)
         Map<Long, Long> classSizeMap = new HashMap<>();

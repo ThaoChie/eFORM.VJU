@@ -21,4 +21,5 @@ public interface UserService {
     Map<String, Object> updateSignature(Long userId, String signatureUrl);
     void validateSignatureNotDuplicate(Long userId, String signatureUrl);
     UserResponse grantSignatureChange(Long id);
+    List<vn.edu.drl.backend.model.SignatureHistory> getSignatureHistory(Long userId);
 }

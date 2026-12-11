@@ -87,6 +87,30 @@ public class PadesSignatureEngine {
             signature.setReason(reason != null ? reason : defaultReason);
             signature.setSignDate(Calendar.getInstance());
 
+            // Thiết lập DocMDP P=1 (Không cho phép chỉnh sửa sau khi chứng nhận)
+            org.apache.pdfbox.cos.COSDictionary transformParams = new org.apache.pdfbox.cos.COSDictionary();
+            transformParams.setItem(org.apache.pdfbox.cos.COSName.TYPE, org.apache.pdfbox.cos.COSName.getPDFName("TransformParams"));
+            transformParams.setInt(org.apache.pdfbox.cos.COSName.P, 1);
+            transformParams.setName(org.apache.pdfbox.cos.COSName.V, "1.2");
+            transformParams.setNeedToBeUpdated(true);
+
+            org.apache.pdfbox.cos.COSDictionary referenceDict = new org.apache.pdfbox.cos.COSDictionary();
+            referenceDict.setItem(org.apache.pdfbox.cos.COSName.TYPE, org.apache.pdfbox.cos.COSName.getPDFName("SigRef"));
+            referenceDict.setName(org.apache.pdfbox.cos.COSName.getPDFName("TransformMethod"), "DocMDP");
+            referenceDict.setItem(org.apache.pdfbox.cos.COSName.getPDFName("TransformParams"), transformParams);
+            referenceDict.setNeedToBeUpdated(true);
+
+            org.apache.pdfbox.cos.COSArray referenceArray = new org.apache.pdfbox.cos.COSArray();
+            referenceArray.add(referenceDict);
+            signature.getCOSObject().setItem(org.apache.pdfbox.cos.COSName.getPDFName("Reference"), referenceArray);
+
+            org.apache.pdfbox.cos.COSDictionary catalog = document.getDocumentCatalog().getCOSObject();
+            org.apache.pdfbox.cos.COSDictionary perms = new org.apache.pdfbox.cos.COSDictionary();
+            perms.setItem(org.apache.pdfbox.cos.COSName.getPDFName("DocMDP"), signature.getCOSObject());
+            perms.setNeedToBeUpdated(true);
+            catalog.setItem(org.apache.pdfbox.cos.COSName.PERMS, perms);
+            catalog.setNeedToBeUpdated(true);
+
             // Reserved 0x2500 bytes for signature contents
             options.setPreferredSignatureSize(SignatureOptions.DEFAULT_SIGNATURE_SIZE * 2);
 

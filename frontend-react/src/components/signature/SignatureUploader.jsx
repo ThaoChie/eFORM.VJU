@@ -5,6 +5,7 @@ import { useSubmissionStore } from "../../stores/useSubmissionStore"
 import { useAuthStore } from "../../stores/useAuthStore"
 import { client } from "../../lib/axios/client"
 import { Button, Card, Modal } from "../ui/Primitives"
+import SignatureCanvas from "./SignatureCanvas"
 import { isValidSignatureImage } from "../ui/PdfViewer"
 import {
   removePaperBackground,
@@ -43,8 +44,15 @@ export default function SignatureUploader({ level = 1 }) {
     isValidSignatureImage(user?.signatureSpecimenUrl) &&
     !user.signatureSpecimenUrl.startsWith("data:image/svg+xml")
   )
-  // Chữ ký chỉ coi là đã khóa nếu cờ isSignatureLocked = true VÀ có dữ liệu ảnh hợp lệ
-  const isLocked = Boolean(user?.isSignatureLocked && hasExistingSignature)
+  const hasValidUnlockWindow = Boolean(
+    user?.signatureUnlockedUntil && new Date(user.signatureUnlockedUntil).getTime() > Date.now()
+  )
+  // Khóa cứng chữ ký sau khi đã đăng ký; chỉ cho phép thay đổi khi Admin mở quyền còn hiệu lực
+  const isLocked = Boolean(
+    hasExistingSignature && (user?.isSignatureLocked === true || !hasValidUnlockWindow)
+  )
+  const [inputMode, setInputMode] = useState("upload") // "upload" | "draw"
+  const [historyList, setHistoryList] = useState([])
   const [isEditing, setIsEditing] = useState(false)
   const [hasNewUpload, setHasNewUpload] = useState(false)
 
@@ -74,6 +82,15 @@ export default function SignatureUploader({ level = 1 }) {
       registerSignature()
     }
   }, [user?.signatureSpecimenUrl, hasExistingSignature, isEditing, registerSignature])
+
+  useEffect(() => {
+    if (!user?.id) return
+    client.get("/users/signature/history")
+      .then((res) => {
+        if (Array.isArray(res)) setHistoryList(res)
+      })
+      .catch(() => {})
+  }, [user?.id, user?.signatureHash])
 
   const MAX_SIGNATURE_SIZE_BYTES = 2 * 1024 * 1024 // 2MB
   const MIN_SIGNATURE_WIDTH = 300
@@ -224,6 +241,15 @@ export default function SignatureUploader({ level = 1 }) {
               setRawPreview(null)
               toast.error(ERR_MIN_DIM_MSG)
               setError(ERR_MIN_DIM_MSG)
+              return
+            }
+            const ratio = width / height
+            if (ratio < 2 || ratio > 5) {
+              const msg = "Tỷ lệ ảnh chữ ký phải nằm trong khoảng 2:1 đến 5:1 (rộng:cao)."
+              setPreview(null)
+              setRawPreview(null)
+              toast.error(msg)
+              setError(msg)
               return
             }
           } catch {
@@ -604,7 +630,7 @@ export default function SignatureUploader({ level = 1 }) {
     ? "Trưởng khoa (Cấp 3)"
     : isAdmin
       ? "Quản trị viên hệ thống"
-      : role === "class-leader" || role === "class-deputy" || level === 2
+      : role === "class-leader" || level === 2
         ? "Ban cán sự lớp (Cấp 2)"
         : "Sinh viên (Cấp 1)"
 
@@ -626,7 +652,7 @@ export default function SignatureUploader({ level = 1 }) {
     ? "Trưởng Khoa / GVCN"
     : isAdmin
       ? "Quản trị viên"
-      : level === 2 || role === "class-leader" || role === "class-deputy"
+      : level === 2 || role === "class-leader"
         ? "Cán bộ lớp"
         : "Sinh viên"
 
@@ -691,10 +717,8 @@ export default function SignatureUploader({ level = 1 }) {
                   <p className="leading-relaxed text-slate-500">
                     Chữ ký này gắn liền với tài khoản <span className="font-medium text-slate-700">{user?.fullName}</span> ({user?.userCode || user?.email}).
                     {isLocked
-                      ? " Khi cần thay đổi chữ ký mới, vui lòng liên hệ Quản trị viên để được cấp quyền mở khóa."
-                      : user?.signatureUnlockedUntil
-                        ? ` Quyền thay đổi chữ ký có hiệu lực đến ${new Date(user.signatureUnlockedUntil).toLocaleString("vi-VN")}.`
-                        : " Bạn có thể tải ảnh mới hoặc xác nhận giữ nguyên chữ ký cũ."}
+                      ? " Chữ ký đã được khóa bảo mật. Chỉ Quản trị viên mới có thể mở quyền thay đổi chữ ký khi có yêu cầu hợp lệ."
+                      : ` Bạn đã được Quản trị viên cấp quyền thay đổi chữ ký${user?.signatureUnlockedUntil ? ` (đến ${new Date(user.signatureUnlockedUntil).toLocaleString("vi-VN")})` : ""}. Có thể vẽ tay hoặc tải ảnh mới; sau khi lưu chữ ký sẽ tự động khóa lại.`}
                   </p>
                 </div>
               </div>
@@ -703,36 +727,65 @@ export default function SignatureUploader({ level = 1 }) {
                 <Button
                   type="button"
                   variant={isLocked ? "secondary" : "primary"}
+                  disabled={isLocked}
+                  title={isLocked ? "Chữ ký đã bị khóa. Chỉ Quản trị viên mới có thể mở quyền thay đổi." : undefined}
                   onClick={() => {
-                    if (isLocked) {
-                      toast("Chữ ký đang được khóa bảo mật. Vui lòng liên hệ Quản trị viên để cấp quyền thay đổi chữ ký.", {
-                        icon: "🔒",
-                      })
-                      return
-                    }
+                    if (isLocked) return
                     // Luồng 3a (UC-AUTH-03): Popup cảnh báo chữ ký mới chỉ áp dụng cho lần ký sau
                     setConfirmReplaceModalOpen(true)
                   }}
                 >
-                  <PenLine className="size-4 mr-1.5" />
-                  Thay đổi chữ ký
+                  {isLocked ? <Lock className="size-4 mr-1.5" /> : <PenLine className="size-4 mr-1.5" />}
+                  {isLocked ? "Đã khóa thay đổi chữ ký" : "Thay đổi chữ ký"}
                 </Button>
               </div>
             </div>
           ) : (
-            /* TRẠNG THÁI TẢI LÊN / CHỈNH SỬA (XOAY 90° & CẮT ẢNH) TRƯỚC KHI LƯU */
+            /* TRẠNG THÁI TẢI LÊN / VẼ CANVAS / CHỈNH SỬA TRƯỚC KHI LƯU */
             <div className="space-y-4">
               {isEditing && (
                 <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-800 flex items-start gap-2">
                   <Info className="size-4 text-sky-600 shrink-0 mt-0.5" />
                   <span>
-                    Bạn có thể chọn ảnh chữ ký mới bên dưới, hoặc nhấn <b>"Cập nhật & Lưu chữ ký"</b> ngay nếu muốn giữ nguyên ảnh chữ ký cũ.
+                    Bạn có thể vẽ tay hoặc chọn ảnh chữ ký mới bên dưới, hoặc nhấn <b>"Cập nhật & Lưu chữ ký"</b> ngay nếu muốn giữ nguyên ảnh chữ ký cũ.
                   </span>
                 </div>
               )}
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setInputMode("upload")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${inputMode === "upload" ? "bg-brand text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  Tải ảnh PNG/JPG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode("draw")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${inputMode === "draw" ? "bg-brand text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  Vẽ chữ ký trên Canvas
+                </button>
+              </div>
+
+              {inputMode === "draw" && !preview && (
+                <SignatureCanvas
+                  onApply={(dataUrl, dims) => {
+                    setRawPreview(dataUrl)
+                    setOriginalUploadUrl(dataUrl)
+                    setPreview(dataUrl)
+                    setImgDims(dims)
+                    setHasNewUpload(true)
+                    setError("")
+                    toast.success("Đã áp dụng chữ ký vẽ tay!")
+                  }}
+                />
+              )}
+
               <div
                 role="button"
                 tabIndex={0}
+                className={inputMode === "draw" && !preview ? "hidden" : ""}
                 onClick={() => {
                   if (!preview) inputRef.current?.click()
                 }}
@@ -1039,7 +1092,7 @@ export default function SignatureUploader({ level = 1 }) {
                   <span className="text-muted block text-[11px] mb-1.5">Mô phỏng trong ô ký trên PDF</span>
                   <div className="rounded-lg border border-slate-300 bg-white p-3 text-center shadow-2xs">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      {isDean ? "Trưởng khoa xác nhận" : level === 2 || role === "class-leader" || role === "class-deputy" ? "Cán bộ lớp xác nhận" : "Sinh viên ký tên"}
+                      {isDean ? "Trưởng khoa xác nhận" : level === 2 || role === "class-leader" ? "Cán bộ lớp xác nhận" : "Sinh viên ký tên"}
                     </p>
                     <div className="my-1.5 flex h-12 items-center justify-center">
                       <img
@@ -1061,7 +1114,12 @@ export default function SignatureUploader({ level = 1 }) {
                 {isLocked ? (
                   <span className="text-slate-600 text-xs flex items-center gap-1 mt-0.5">
                     <Lock className="size-3 text-slate-400" />
-                    Đã khóa (Không thể chỉnh sửa)
+                    Đã khóa (Chỉ Admin mới có thể mở quyền)
+                  </span>
+                ) : hasExistingSignature ? (
+                  <span className="text-emerald-700 text-xs flex items-center gap-1 mt-0.5">
+                    <Unlock className="size-3 text-emerald-600" />
+                    Đang mở quyền thay đổi (Admin cấp)
                   </span>
                 ) : (
                   <span className="text-slate-500 text-xs flex items-center gap-1 mt-0.5">
@@ -1087,6 +1145,43 @@ export default function SignatureUploader({ level = 1 }) {
           </Card>
         </div>
       </div>
+
+      {/* BẢNG LỊCH SỬ THAY ĐỔI CHỮ KÝ (UC-AUTH-03) */}
+      <Card className="mt-4">
+        <h3 className="text-sm font-semibold text-ink mb-3">Lịch sử thay đổi chữ ký</h3>
+        {historyList.length === 0 ? (
+          <p className="text-xs text-muted">Chưa có lịch sử thay đổi chữ ký.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="border-b border-line text-muted">
+                  <th className="py-2 pr-3">Thời gian</th>
+                  <th className="py-2 pr-3">Người thực hiện</th>
+                  <th className="py-2 pr-3">Vân tay cũ</th>
+                  <th className="py-2">Vân tay mới</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historyList.map((h) => (
+                  <tr key={h.id} className="border-b border-slate-100">
+                    <td className="py-2 pr-3 whitespace-nowrap">
+                      {h.createdAt ? new Date(h.createdAt).toLocaleString("vi-VN") : "—"}
+                    </td>
+                    <td className="py-2 pr-3">{h.changedByName || "—"}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-500">
+                      {h.oldHash ? `${h.oldHash.slice(0, 12)}…` : "—"}
+                    </td>
+                    <td className="py-2 font-mono text-ink">
+                      {h.newHash ? `${h.newHash.slice(0, 12)}…` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       {/* MODAL CẢNH BÁO KHI THAY ĐỔI CHỮ KÝ (UC-AUTH-03 LUỒNG 3a) */}
       <Modal

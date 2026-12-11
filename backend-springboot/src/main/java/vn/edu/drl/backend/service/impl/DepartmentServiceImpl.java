@@ -52,12 +52,16 @@ public class DepartmentServiceImpl implements DepartmentService {
     
     @Transactional
     public Department create(DepartmentRequest req) {
-        if (repository.findByDeptCode(req.getDeptCode()).isPresent()) {
-            throw new vn.edu.drl.backend.exception.BusinessException("Mã Khoa đã tồn tại");
+        String code = req.getDeptCode() != null ? req.getDeptCode().trim().toUpperCase() : "";
+        if (code.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("Mã Khoa không được để trống");
+        }
+        if (repository.findByDeptCode(code).isPresent()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-031: Mã Khoa đã tồn tại");
         }
         Department d = new Department();
-        d.setDeptCode(req.getDeptCode());
-        d.setDeptName(req.getDeptName());
+        d.setDeptCode(code);
+        d.setDeptName(req.getDeptName() != null ? req.getDeptName().trim() : "");
         d.setStatus(req.getStatus() != null ? req.getStatus() : 1);
         return repository.save(d);
     }
@@ -191,11 +195,11 @@ public class DepartmentServiceImpl implements DepartmentService {
         if (d.getStatus() == 1) {
             long classesCount = classRepository.countActiveByDepartmentId(d.getId());
             if (classesCount > 0) {
-                throw new RuntimeException("Còn " + classesCount + " lớp trực thuộc đang hoạt động, hãy vô hiệu hóa lớp trước");
+                throw new RuntimeException("ERR-033: Không thể vô hiệu hóa: còn " + classesCount + " lớp trực thuộc đang hoạt động.");
             }
             long usersCount = userRepository.countByDepartmentId(d.getId());
             if (usersCount > 0) {
-                throw new RuntimeException("Còn " + usersCount + " người dùng trực thuộc đang hoạt động");
+                throw new RuntimeException("ERR-033: Không thể vô hiệu hóa: còn " + usersCount + " người dùng trực thuộc đang hoạt động.");
             }
         }
         d.setStatus(d.getStatus() == 1 ? 0 : 1);

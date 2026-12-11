@@ -138,5 +138,12 @@ class FormVersionServiceImplTest {
         when(scoreFormRepository.countUnfinishedByFormVersionId(10L)).thenReturn(0L);
         FormVersionResponse deactivated = service.deactivateTemplate(10L, "reason");
         assertEquals(FormVersionStatus.INACTIVE, deactivated.getStatus());
+
+        // BUS-ADM07-01: Editing ACTIVE version clones a new DRAFT version
+        existing.setStatus(FormVersionStatus.ACTIVE);
+        existing.setVersionNo("1.0");
+        FormVersionResponse cloned = service.updateTemplate(10L, req);
+        assertEquals(FormVersionStatus.DRAFT, cloned.getStatus());
+        assertEquals("1.1", cloned.getVersionNo());
     }
 }

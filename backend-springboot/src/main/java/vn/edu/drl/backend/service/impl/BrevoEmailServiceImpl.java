@@ -116,6 +116,43 @@ public class BrevoEmailServiceImpl implements EmailService {
         );
     }
 
+    @Override
+    public void sendPasswordChangedEmail(User user) {
+        if (user == null || user.getEmail() == null) return;
+        String loginUrl = getBaseUrl() + "/login";
+        String html = EmailTemplateBuilder.buildPasswordChangedEmail(user.getFullName(), loginUrl);
+        sendEmailRawAsync(
+                user.getEmail(),
+                user.getFullName(),
+                "[VJU E-DRL] Thông báo thay đổi mật khẩu",
+                html,
+                "PASSWORD_CHANGED",
+                null,
+                null
+        );
+    }
+
+    @Override
+    public void sendSignatureChangedEmail(User user, String fingerprint) {
+        if (user == null || user.getEmail() == null) return;
+        String roleSeg = user.getRole() != null ? user.getRole().name().toLowerCase().replace("_", "-") : "student";
+        String signatureUrl = getBaseUrl() + "/" + roleSeg + "/signature";
+        String html = EmailTemplateBuilder.buildSignatureChangedEmail(
+                user.getFullName(),
+                fingerprint != null ? fingerprint : "",
+                signatureUrl
+        );
+        sendEmailRawAsync(
+                user.getEmail(),
+                user.getFullName(),
+                "[VJU E-DRL] Thông báo thay đổi chữ ký số cá nhân",
+                html,
+                "SIGNATURE_CHANGED",
+                null,
+                null
+        );
+    }
+
     // ==========================================
     // NHÓM 2: DÀNH CHO SINH VIÊN
     // ==========================================

@@ -288,7 +288,7 @@ class UserServiceImplTest {
     }
 
     @Test
-    void signatureUpdateAndValidation() {
+    void signatureUpdateAndValidation() throws Exception {
         String validSig = ImageConversionUtils.generateSpecimenPngBase64("Nguyen Van A", "Sinh Vien", Color.BLUE);
         SignatureLog oldLog = new SignatureLog();
         oldLog.setSignatureImgUrl("DIGITALLY");
@@ -300,14 +300,37 @@ class UserServiceImplTest {
         assertEquals(true, res.get("isSignatureLocked"));
         verify(signatureLogRepository).save(oldLog);
 
-        // Locked signature cannot be overwritten
+        // Locked user cannot change signature without admin grant
         assertThrows(RuntimeException.class, () -> service.updateSignatureSpecimen(10L, validSig));
 
-        // Keeping existing valid signature when null is passed (if unlocked)
+        // Admin unlocks signature change -> user can update once, then it re-locks
         user.setIsSignatureLocked(false);
+        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
+        assertNotNull(service.updateSignatureSpecimen(10L, validSig));
+        assertTrue(Boolean.TRUE.equals(user.getIsSignatureLocked()));
+        verify(emailService, atLeastOnce()).sendSignatureChangedEmail(eq(user), any());
+
+        // Signature history + encrypted MinIO storage path (with admin unlock)
+        vn.edu.drl.backend.dao.SignatureHistoryRepository mockHistRepo = mock(vn.edu.drl.backend.dao.SignatureHistoryRepository.class);
+        vn.edu.drl.backend.service.interfaces.StorageService mockStorage = mock(vn.edu.drl.backend.service.interfaces.StorageService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "signatureHistoryRepository", mockHistRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "storageService", mockStorage);
+        user.setIsSignatureLocked(false);
+        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
+        assertNotNull(service.updateSignatureSpecimen(10L, validSig));
+        verify(mockHistRepo).save(any());
+        verify(mockStorage).uploadBytes(any(byte[].class), eq("signatures"), eq("application/octet-stream"));
+        when(mockHistRepo.findByUserIdOrderByCreatedAtDesc(10L)).thenReturn(List.of());
+        assertNotNull(service.getSignatureHistory(10L));
+
+        // Keeping existing valid signature when null is passed (with admin unlock)
+        user.setIsSignatureLocked(false);
+        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
         assertNotNull(service.updateSignatureSpecimen(10L, null));
 
-        // Too small image throws ERR-013
+        // Too small image throws ERR-013 (with admin unlock)
+        user.setIsSignatureLocked(false);
+        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
         java.awt.image.BufferedImage tiny = new java.awt.image.BufferedImage(50, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.io.ByteArrayOutputStream tinyOut = new java.io.ByteArrayOutputStream();
         try {
@@ -327,6 +350,7 @@ class UserServiceImplTest {
         when(mcb.processInstanceBusinessKey("sig-perm-10")).thenReturn(mcb);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "camundaRuntimeService", mockCamunda);
         user.setIsSignatureLocked(false);
+        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
         assertNotNull(service.updateSignatureSpecimen(10L, validSig));
         verify(mcb).correlateAll();
 

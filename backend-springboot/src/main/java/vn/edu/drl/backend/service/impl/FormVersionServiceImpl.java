@@ -126,6 +126,22 @@ public class FormVersionServiceImpl implements FormVersionService {
                 ? semesterRepository.findById(request.getSemesterId()).orElse(formVersion.getSemester())
                 : formVersion.getSemester();
 
+        // BUS-ADM07-01: Sửa phiên bản ACTIVE tạo bản clone DRAFT mới, không ghi đè bản đang hiệu lực
+        if (formVersion.getStatus() == FormVersionStatus.ACTIVE) {
+            FormVersion clone = new FormVersion();
+            clone.setFormCode(request.getFormCode() != null && !request.getFormCode().trim().isEmpty()
+                    ? request.getFormCode() : formVersion.getFormCode());
+            clone.setFormName(request.getFormName() != null && !request.getFormName().trim().isEmpty()
+                    ? request.getFormName() : formVersion.getFormName());
+            clone.setSemester(semester);
+            clone.setTemplateLayoutJson(request.getTemplateLayoutJson() != null
+                    ? request.getTemplateLayoutJson() : formVersion.getTemplateLayoutJson());
+            clone.setStatus(FormVersionStatus.DRAFT);
+            clone.setVersionNo(FieldMasterServiceImpl.incrementVersion(formVersion.getVersionNo()));
+            clone.setCreatedBy(formVersion.getCreatedBy());
+            return mapToResponse(formVersionRepository.save(clone));
+        }
+
         if (request.getFormCode() != null && !request.getFormCode().trim().isEmpty()) {
             formVersion.setFormCode(request.getFormCode());
         }

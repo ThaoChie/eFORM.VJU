@@ -59,10 +59,11 @@ public class OfficeServiceImpl implements OfficeService {
     public OfficeResponse create(OfficeRequest req) {
         if (req.getOfficeCode() == null || req.getOfficeCode().isBlank()) throw new RuntimeException("Mã phòng ban không được để trống");
         if (req.getOfficeName() == null || req.getOfficeName().isBlank()) throw new RuntimeException("Tên phòng ban không được để trống");
-        if (repository.findByOfficeCode(req.getOfficeCode()).isPresent()) throw new RuntimeException("Mã phòng ban đã tồn tại");
+        String code = req.getOfficeCode().trim().toUpperCase();
+        if (repository.findByOfficeCode(code).isPresent()) throw new RuntimeException("ERR-031: Mã phòng ban đã tồn tại");
 
         Office o = new Office();
-        o.setOfficeCode(req.getOfficeCode());
+        o.setOfficeCode(code);
         o.setOfficeName(req.getOfficeName());
         if (req.getStatus() != null) o.setStatus(req.getStatus());
         repository.save(o);
@@ -103,6 +104,14 @@ public class OfficeServiceImpl implements OfficeService {
     @Override
     public Object toggleStatus(Long id) {
         Office o = repository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy phòng ban"));
+        if (o.getStatus() == 1) {
+            long activeStaff = userRepository.findAll().stream()
+                    .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && o.getOfficeCode() != null && o.getOfficeCode().equals(u.getPositionTitle()))
+                    .count();
+            if (activeStaff > 0) {
+                throw new RuntimeException("ERR-033: Không thể vô hiệu hóa: còn " + activeStaff + " cán bộ trực thuộc đang hoạt động.");
+            }
+        }
         o.setStatus(o.getStatus() == 1 ? 0 : 1);
         return repository.save(o);
     }

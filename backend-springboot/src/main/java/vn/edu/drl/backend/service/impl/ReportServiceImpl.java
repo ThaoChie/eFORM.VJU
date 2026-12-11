@@ -255,6 +255,20 @@ public class ReportServiceImpl implements ReportService {
 
     public String getSignedPdfUrl(Long formId) {
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
-        return form.getPdfFileUrl();
+        if (form.getStatus() != vn.edu.drl.backend.enu.ScoreFormStatus.DEAN_APPROVED) {
+            throw new RuntimeException("ERR-046: Phiếu chưa hoàn tất ký.");
+        }
+        String key = form.getPdfFileUrl();
+        if (key == null || key.isBlank()) {
+            throw new RuntimeException("ERR-046: Chưa có tệp PDF chính thức.");
+        }
+        if (key.startsWith("http://") || key.startsWith("https://")) {
+            return key;
+        }
+        try {
+            return storageService.getPresignedUrl("signed-pdfs", key);
+        } catch (Exception e) {
+            return key;
+        }
     }
 }

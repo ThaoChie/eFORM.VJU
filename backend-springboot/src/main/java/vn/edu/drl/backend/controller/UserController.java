@@ -101,4 +101,19 @@ public class UserController {
         service.validateSignatureNotDuplicate(currentUserId, body.get("signature"));
         return ApiResponse.success(Map.of("valid", true));
     }
+
+    @GetMapping("/signature/history")
+    public ApiResponse<List<vn.edu.drl.backend.model.SignatureHistory>> getSignatureHistory() {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        if (currentUserId == null) {
+            throw new RuntimeException("UNAUTHORIZED");
+        }
+        return ApiResponse.success(service.getSignatureHistory(currentUserId));
+    }
+
+    @PostMapping("/{id}/signature")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<Map<String, Object>> adminUploadSignature(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return ApiResponse.success(service.updateSignature(id, body != null ? body.get("signature") : null));
+    }
 }

@@ -31,6 +31,8 @@ import BatchDetailPage from "./pages/dean/BatchDetailPage"
 import DeanReportPage from "./pages/dean/DeanReportPage"
 import AdminDashboard from "./pages/admin/AdminDashboard"
 import EvaluationPeriodListPage from "./pages/admin/evaluation-periods/EvaluationPeriodListPage"
+import SemesterListPage from "./pages/admin/semesters/SemesterListPage"
+import PublicVerifyPage from "./pages/public/PublicVerifyPage"
 import FormVersionListPage from "./pages/admin/form-versions/FormVersionListPage"
 import FieldCodeListPage from "./pages/admin/field-codes/FieldCodeListPage"
 import FormVersionCreatePage from "./pages/admin/form-versions/FormVersionCreatePage"
@@ -43,7 +45,7 @@ import DirectoryPage from "./pages/admin/directory/DirectoryPage"
 import ApprovalQueuePage from "./pages/admin/approvals/ApprovalQueuePage"
 
 function ProtectedRoute({
-  roles = ["student", "class-leader", "class-deputy", "dean", "admin"],
+  roles = ["student", "class-leader", "dean", "admin"],
   children,
 }) {
   const user = useAuthStore((state) => state.user)
@@ -124,10 +126,12 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Start />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/verify" element={<PublicVerifyPage />} />
+        <Route path="/verify/:id" element={<PublicVerifyPage />} />
         <Route
           element={
             <ProtectedRoute
-              roles={["student", "class-leader", "class-deputy", "dean", "admin"]}
+              roles={["student", "class-leader", "dean", "admin"]}
             />
           }
         >
@@ -135,7 +139,7 @@ export default function App() {
         </Route>
         <Route
           element={
-            <Guard roles={["student", "class-leader", "class-deputy"]} />
+            <Guard roles={["student", "class-leader"]} />
           }
         >
           <Route path="/student/dashboard" element={<StudentDashboard />} />
@@ -149,7 +153,7 @@ export default function App() {
           <Route path="/student/history" element={<HistoryPage />} />
           <Route path="/student/signature" element={<MySignaturePage />} />
         </Route>
-        <Route element={<Guard roles={["class-leader", "class-deputy"]} />}>
+        <Route element={<Guard roles={["class-leader"]} />}>
           <Route
             path="/class-leader/overview"
             element={<ClassOverviewPage />}
@@ -179,6 +183,10 @@ export default function App() {
           <Route
             path="/admin/evaluation-periods"
             element={<EvaluationPeriodListPage />}
+          />
+          <Route
+            path="/admin/semesters"
+            element={<SemesterListPage />}
           />
           <Route
             path="/admin/form-versions"

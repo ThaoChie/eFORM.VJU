@@ -11,6 +11,10 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { Client } from "@stomp/stompjs"
+import SockJS from "sockjs-client"
+import { getApiOrigin } from "../../lib/axios/client"
+import { useAuthStore } from "../../stores/useAuthStore"
 import { useNotificationStore } from "../../stores/useNotificationStore"
 import { IconButton } from "./Primitives"
 
@@ -20,19 +24,56 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState("all") // "all" | "unread"
 
+  const user = useAuthStore((s) => s.user)
   const { items, unreadCount, load, markAll, markOne, loading } =
     useNotificationStore()
 
-  // Polling định kỳ mỗi 30s để cập nhật thông báo mới tự động
+  // Kết nối WebSocket STOMP thời gian thực + tự động kết nối lại (UC-AUTH-04)
   useEffect(() => {
     load()
-    const timer = setInterval(() => {
-      if (localStorage.getItem("token")) {
-        load()
-      }
-    }, 30000)
-    return () => clearInterval(timer)
-  }, [load])
+    const token = localStorage.getItem("token")
+    if (!token || !user?.id) return
+
+    let stompClient = null
+    let fallbackTimer = null
+
+    try {
+      stompClient = new Client({
+        webSocketFactory: () => new SockJS(`${getApiOrigin()}/ws`),
+        reconnectDelay: 5000,
+        onConnect: () => {
+          load()
+          stompClient.subscribe(`/topic/notifications/${user.id}`, (message) => {
+            try {
+              const incoming = JSON.parse(message.body)
+              useNotificationStore.setState((state) => {
+                const exists = state.items.some((i) => i.id === incoming.id)
+                if (exists) return state
+                return {
+                  items: [{ ...incoming, read: Boolean(incoming.isRead), formattedTime: "Vừa xong" }, ...state.items].slice(0, 10),
+                  unreadCount: state.unreadCount + (incoming.isRead ? 0 : 1),
+                  total: state.total + 1,
+                }
+              })
+            } catch {
+              load()
+            }
+          })
+        },
+      })
+      stompClient.activate()
+    } catch {
+      // Fallback polling nếu môi trường không hỗ trợ WebSocket
+      fallbackTimer = setInterval(() => {
+        if (localStorage.getItem("token")) load()
+      }, 30000)
+    }
+
+    return () => {
+      if (stompClient) stompClient.deactivate()
+      if (fallbackTimer) clearInterval(fallbackTimer)
+    }
+  }, [load, user?.id])
 
   // Tự động đóng dropdown khi click ra ngoài
   useEffect(() => {

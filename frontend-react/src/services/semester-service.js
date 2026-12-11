@@ -13,6 +13,10 @@ export const semesterService = {
     return unwrap(res) || []
   },
 
+  async list() {
+    return this.getAll()
+  },
+
   async getById(id) {
     const res = await client.get(`/semesters/${id}`)
     return unwrap(res)

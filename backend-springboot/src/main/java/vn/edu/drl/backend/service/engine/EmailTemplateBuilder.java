@@ -248,4 +248,33 @@ public class EmailTemplateBuilder {
 
         return wrapHtml("Nhắc nhở hạn chót phê duyệt ĐRL cấp Khoa - " + deptName, "Khoa còn " + pendingCount + " phiếu chờ duyệt", content);
     }
+
+    /**
+     * EML-02: Thông báo đổi mật khẩu thành công
+     */
+    public static String buildPasswordChangedEmail(String fullName, String loginUrl) {
+        String content = "<p style=\"font-size: 14px; margin-top: 0;\">Kính gửi <b>" + escape(fullName) + "</b>,</p>\n" +
+                "<p style=\"font-size: 13px; color: " + TEXT_BODY + ";\">Mật khẩu tài khoản Hệ thống E-Form VJU của bạn vừa được cập nhật thành công.</p>\n" +
+                "<p style=\"font-size: 12px; color: " + TEXT_MUTED + "; margin: 12px 0 20px;\">Nếu bạn không thực hiện thao tác này, vui lòng liên hệ ngay Phòng Đào tạo & CTSV để được hỗ trợ.</p>\n" +
+                "<div style=\"margin: 20px 0;\">\n" +
+                "  <a href=\"" + escape(loginUrl) + "\" class=\"btn\">Đăng nhập hệ thống</a>\n" +
+                "</div>";
+        return wrapHtml("Thông báo thay đổi mật khẩu tài khoản", "Mật khẩu của bạn đã được cập nhật", content);
+    }
+
+    /**
+     * EML-03: Thông báo thay đổi chữ ký số cá nhân
+     */
+    public static String buildSignatureChangedEmail(String fullName, String fingerprint, String signatureUrl) {
+        String content = "<p style=\"font-size: 14px; margin-top: 0;\">Kính gửi <b>" + escape(fullName) + "</b>,</p>\n" +
+                "<p style=\"font-size: 13px; color: " + TEXT_BODY + ";\">Mẫu chữ ký số cá nhân của bạn trên Hệ thống E-Form VJU vừa được cập nhật.</p>\n" +
+                "<table class=\"table-info\">\n" +
+                "  <tr><td class=\"lbl\">Mã vân tay chữ ký</td><td class=\"val\"><code>" + escape(fingerprint) + "</code></td></tr>\n" +
+                "</table>\n" +
+                "<p style=\"font-size: 12px; color: " + TEXT_MUTED + "; margin: 12px 0 20px;\">Lưu ý: Mẫu chữ ký mới chỉ áp dụng cho các lần ký tiếp theo; các phiếu đã ký trước đó vẫn giữ nguyên chữ ký cũ.</p>\n" +
+                "<div style=\"margin: 20px 0;\">\n" +
+                "  <a href=\"" + escape(signatureUrl) + "\" class=\"btn\">Xem chữ ký của tôi</a>\n" +
+                "</div>";
+        return wrapHtml("Thông báo thay đổi chữ ký số cá nhân", "Chữ ký cá nhân của bạn vừa được cập nhật", content);
+    }
 }

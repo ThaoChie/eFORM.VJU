@@ -177,8 +177,11 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         EvaluationPeriod period = evaluationPeriodRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy kỳ chấm ĐRL với ID: " + id));
 
+        if (period.getStatus() == EvaluationPeriodStatus.DANG_MO || scoreFormRepository.countByEvaluationPeriodId(id) > 0) {
+            throw new RuntimeException("422: ERR-054: Kỳ chấm đang mở hoặc đã có phiếu, không thể sửa toàn bộ hoặc xóa.");
+        }
         if (period.getStatus() != EvaluationPeriodStatus.CHUA_MO && period.getStatus() != EvaluationPeriodStatus.VO_HIEU_HOA) {
-            throw new RuntimeException("Chỉ được chỉnh sửa kỳ chấm ĐRL khi đang ở trạng thái Chưa mở hoặc Vô hiệu hóa");
+            throw new RuntimeException("422: ERR-054: Chỉ được chỉnh sửa kỳ chấm ĐRL khi đang ở trạng thái Chưa mở hoặc Vô hiệu hóa");
         }
 
         // 1. Kiểm tra mã đợt chấm duy nhất
@@ -246,6 +249,11 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
     @Override
     @Transactional
     public void deletePeriod(Long adminUserId, Long id) {
+        EvaluationPeriod period = evaluationPeriodRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy kỳ chấm ĐRL với ID: " + id));
+        if (period.getStatus() == EvaluationPeriodStatus.DANG_MO || scoreFormRepository.countByEvaluationPeriodId(id) > 0) {
+            throw new RuntimeException("422: ERR-054: Kỳ chấm đang mở hoặc đã có phiếu, không thể sửa toàn bộ hoặc xóa.");
+        }
         // Tuyệt đối không xóa cứng theo yêu cầu quản lý dữ liệu đào tạo: chuyển sang Vô hiệu hóa
         deactivatePeriod(adminUserId, id);
     }
@@ -351,7 +359,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             String content = "Kỳ chấm ĐRL " + (semester != null ? semester.getSemesterName() : "") +
                     " (" + period.getPeriodCode() + ") đã chính thức mở cổng tự đánh giá. Hạn nộp sinh viên: " + formattedDeadline;
 
-            List<User> recipients = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY, Role.DEAN));
+            List<User> recipients = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.DEAN));
             notificationService.createBatchNotificationsAsync(
                     recipients,
                     title,
@@ -488,7 +496,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             String content = "Kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "") +
                     " đã được gia hạn hạn nộp đến ngày " + formattedDeadline;
 
-            List<User> students = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY));
+            List<User> students = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER));
             notificationService.createBatchNotificationsAsync(
                     students,
                     title,
@@ -578,7 +586,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             String content = "Cổng đánh giá ĐRL kỳ " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "") +
                     " đã chính thức khóa sổ. Kết quả đã được niêm phong và gửi về Phòng Đào tạo.";
 
-            List<User> recipients = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY, Role.DEAN));
+            List<User> recipients = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER, Role.DEAN));
             notificationService.createBatchNotificationsAsync(
                     recipients,
                     title,

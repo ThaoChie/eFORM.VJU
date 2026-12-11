@@ -72,6 +72,10 @@ class OfficeServiceImplTest {
         assertEquals("Updated", service.update(1L, req).getOfficeName());
 
         o.setStatus(1);
+        head.setIsActive(true);
+        assertThrows(RuntimeException.class, () -> service.toggleStatus(1L));
+
+        head.setIsActive(false);
         when(repository.save(any(Office.class))).thenAnswer(inv -> inv.getArgument(0));
         Office toggled = (Office) service.toggleStatus(1L);
         assertEquals(0, toggled.getStatus());

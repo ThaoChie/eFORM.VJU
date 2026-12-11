@@ -34,14 +34,14 @@ public class DashboardController {
     }
 
     @GetMapping("/class-leader")
-    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'CLASS_DEPUTY', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'ADMIN')")
     public ApiResponse<ClassLeaderDashboardResponse> getClassLeaderDashboard() {
         Long userId = SecurityUtils.getCurrentUserId();
         return ApiResponse.success(dashboardService.getClassLeaderDashboard(userId));
     }
 
     @GetMapping("/student")
-    @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER', 'CLASS_DEPUTY', 'DEAN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ApiResponse<StudentDashboardResponse> getStudentDashboard() {
         Long userId = SecurityUtils.getCurrentUserId();
         return ApiResponse.success(dashboardService.getStudentDashboard(userId));

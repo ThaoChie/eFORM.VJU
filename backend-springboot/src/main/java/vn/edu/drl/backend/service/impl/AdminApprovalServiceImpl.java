@@ -150,6 +150,9 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
     @Override
     @Transactional
     public void reject(String type, Long id, String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new RuntimeException("ERR-035: Vui lòng nhập lý do từ chối.");
+        }
         Long currentUserId = SecurityUtils.getCurrentUserId();
 
         if ("FORM_VERSION".equalsIgnoreCase(type)) {
