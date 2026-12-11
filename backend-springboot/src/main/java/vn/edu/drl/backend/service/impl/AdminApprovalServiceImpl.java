@@ -6,22 +6,27 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.drl.backend.dao.FieldMasterRepository;
 import vn.edu.drl.backend.dao.FormVersionRepository;
+import vn.edu.drl.backend.dao.ProfileCorrectionRequestRepository;
 import vn.edu.drl.backend.dao.ScoreFormRepository;
 import vn.edu.drl.backend.dao.UserRepository;
 import vn.edu.drl.backend.dto.request.RejectRequest;
 import vn.edu.drl.backend.dto.response.AdminApprovalItemResponse;
 import vn.edu.drl.backend.enu.FormVersionStatus;
+import vn.edu.drl.backend.enu.NotificationType;
 import vn.edu.drl.backend.enu.ScoreFormStatus;
 import vn.edu.drl.backend.model.FieldMaster;
 import vn.edu.drl.backend.model.FormVersion;
+import vn.edu.drl.backend.model.ProfileCorrectionRequest;
 import vn.edu.drl.backend.model.ScoreForm;
 import vn.edu.drl.backend.model.User;
 import vn.edu.drl.backend.security.SecurityUtils;
 import vn.edu.drl.backend.service.interfaces.AdminApprovalService;
 import vn.edu.drl.backend.service.interfaces.FormVersionService;
+import vn.edu.drl.backend.service.interfaces.NotificationService;
 import vn.edu.drl.backend.service.interfaces.WorkflowService;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -37,6 +42,8 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
     private final FormVersionService formVersionService;
     private final WorkflowService workflowService;
     private final UserRepository userRepository;
+    private final ProfileCorrectionRequestRepository profileCorrectionRepository;
+    private final NotificationService notificationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -118,6 +125,29 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
                     .build());
         }
 
+        // 4. Profile Correction Requests (UC-AUTH-05)
+        List<ProfileCorrectionRequest> corrections = isPendingOnly
+                ? profileCorrectionRepository.findByStatusOrderByCreatedAtDesc("PENDING")
+                : profileCorrectionRepository.findAllByOrderByCreatedAtDesc();
+
+        for (ProfileCorrectionRequest pcr : corrections) {
+            User reqUser = pcr.getUser();
+            items.add(AdminApprovalItemResponse.builder()
+                    .id(pcr.getId())
+                    .type("PROFILE_CORRECTION")
+                    .typeName("Điều chỉnh hồ sơ cá nhân")
+                    .code(reqUser != null && reqUser.getUserCode() != null ? reqUser.getUserCode() : ("HS-" + pcr.getId()))
+                    .name((reqUser != null ? reqUser.getFullName() : "Người dùng") + " • " + (pcr.getFieldLabel() != null ? pcr.getFieldLabel() : pcr.getFieldName()))
+                    .requestType("Báo sai sót thông tin")
+                    .owner(reqUser != null ? reqUser.getFullName() : "Người dùng")
+                    .ownerId(reqUser != null ? reqUser.getId() : null)
+                    .date(pcr.getCreatedAt() != null ? pcr.getCreatedAt() : Instant.now())
+                    .own(false)
+                    .status(pcr.getStatus())
+                    .description("Đề nghị sửa '" + (pcr.getCurrentValue() != null ? pcr.getCurrentValue() : "—") + "' → '" + pcr.getRequestedValue() + "'. Lý do: " + pcr.getReason())
+                    .build());
+        }
+
         // Sort newest first
         items.sort(Comparator.comparing(AdminApprovalItemResponse::getDate, Comparator.nullsLast(Comparator.reverseOrder())));
         return items;
@@ -142,6 +172,40 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy phiếu điểm rèn luyện"));
             form.setStatus(ScoreFormStatus.DEAN_APPROVED);
             scoreFormRepository.save(form);
+        } else if ("PROFILE_CORRECTION".equalsIgnoreCase(type)) {
+            ProfileCorrectionRequest pcr = profileCorrectionRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Không tìm thấy yêu cầu điều chỉnh hồ sơ"));
+            User targetUser = pcr.getUser();
+            User reviewer = currentUserId != null ? userRepository.findById(currentUserId).orElse(null) : null;
+            if (targetUser != null && pcr.getRequestedValue() != null) {
+                String val = pcr.getRequestedValue().trim();
+                switch (pcr.getFieldName()) {
+                    case "fullName" -> targetUser.setFullName(val);
+                    case "userCode" -> targetUser.setUserCode(val);
+                    case "academicCohort" -> targetUser.setAcademicCohort(val);
+                    case "dob" -> {
+                        try {
+                            targetUser.setDob(LocalDate.parse(val));
+                        } catch (Exception ignored) {}
+                    }
+                    default -> {}
+                }
+                userRepository.save(targetUser);
+            }
+            pcr.setStatus("APPROVED");
+            pcr.setAdminNote(reason != null && !reason.isBlank() ? reason : "Đã xác minh và cập nhật dữ liệu hồ sơ.");
+            pcr.setReviewedBy(reviewer);
+            pcr.setReviewedAt(Instant.now());
+            profileCorrectionRepository.save(pcr);
+            if (targetUser != null) {
+                notificationService.createNotification(
+                        targetUser.getId(),
+                        "Yêu cầu điều chỉnh hồ sơ đã được phê duyệt",
+                        "Yêu cầu chỉnh sửa trường '" + pcr.getFieldLabel() + "' đã được Quản trị viên phê duyệt.",
+                        NotificationType.APPROVE,
+                        "/profile"
+                );
+            }
         } else {
             throw new RuntimeException("Loại đối tượng không hợp lệ: " + type);
         }
@@ -165,6 +229,24 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
             RejectRequest req = new RejectRequest();
             req.setReason(reason);
             workflowService.rejectForm(currentUserId, id, req);
+        } else if ("PROFILE_CORRECTION".equalsIgnoreCase(type)) {
+            ProfileCorrectionRequest pcr = profileCorrectionRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Không tìm thấy yêu cầu điều chỉnh hồ sơ"));
+            User reviewer = currentUserId != null ? userRepository.findById(currentUserId).orElse(null) : null;
+            pcr.setStatus("REJECTED");
+            pcr.setAdminNote(reason != null && !reason.isBlank() ? reason : "Thông tin chưa đủ căn cứ điều chỉnh.");
+            pcr.setReviewedBy(reviewer);
+            pcr.setReviewedAt(Instant.now());
+            profileCorrectionRepository.save(pcr);
+            if (pcr.getUser() != null) {
+                notificationService.createNotification(
+                        pcr.getUser().getId(),
+                        "Yêu cầu điều chỉnh hồ sơ bị từ chối",
+                        "Yêu cầu chỉnh sửa trường '" + pcr.getFieldLabel() + "' bị từ chối. Lý do: " + pcr.getAdminNote(),
+                        NotificationType.REJECT,
+                        "/profile"
+                );
+            }
         } else {
             throw new RuntimeException("Loại đối tượng không hợp lệ: " + type);
         }

@@ -73,11 +73,14 @@ export const useAuthStore = create((set) => ({
           }
         } catch {}
         set({ user, token });
+        return user;
       } catch (e) {
         localStorage.removeItem('token');
         set({ user: null, token: null });
+        return null;
       }
     }
+    return null;
   },
   logout: () => {
     localStorage.removeItem('token')

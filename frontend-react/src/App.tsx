@@ -41,6 +41,7 @@ import FieldCodeCreatePage from "./pages/admin/field-codes/FieldCodeCreatePage"
 import FieldCodeDetailPage from "./pages/admin/field-codes/FieldCodeDetailPage"
 import DirectoryPage from "./pages/admin/directory/DirectoryPage"
 import ApprovalQueuePage from "./pages/admin/approvals/ApprovalQueuePage"
+import ProfilePage from "./pages/profile/ProfilePage"
 
 function ProtectedRoute({
   roles = ["student", "class-leader", "class-deputy", "dean", "admin"],
@@ -54,6 +55,12 @@ function ProtectedRoute({
   const isFirstLogin = Boolean(user.isFirstLogin || user.mustChangePassword)
   if (isFirstLogin && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />
+  }
+
+  // BUS-AUTH05-01: Nếu hồ sơ cá nhân thiếu thông tin bắt buộc, bắt buộc chuyển hướng về /profile
+  const isProfileIncomplete = user.profileCompleted === false
+  if (!isFirstLogin && isProfileIncomplete && location.pathname !== "/profile") {
+    return <Navigate to="/profile" replace />
   }
 
   if (roles && !roles.includes(user.role)) return <Navigate to="/403" replace />
@@ -104,6 +111,9 @@ function Start() {
   if (user && (user.isFirstLogin || user.mustChangePassword)) {
     return <Navigate to="/change-password" replace />
   }
+  if (user && user.profileCompleted === false) {
+    return <Navigate to="/profile" replace />
+  }
   return <Navigate to={user ? homeByRole[user.role] : "/login"} replace />
 }
 
@@ -132,6 +142,13 @@ export default function App() {
           }
         >
           <Route path="/change-password" element={<ChangePasswordPage />} />
+        </Route>
+        <Route
+          element={
+            <Guard roles={["student", "class-leader", "class-deputy", "dean", "admin"]} />
+          }
+        >
+          <Route path="/profile" element={<ProfilePage />} />
         </Route>
         <Route
           element={

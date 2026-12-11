@@ -125,14 +125,38 @@ public class AuthServiceImpl implements AuthService {
         String cohort = (c != null && c.getAcademicCohort() != null && !c.getAcademicCohort().trim().isEmpty()) 
                 ? c.getAcademicCohort() 
                 : user.getAcademicCohort();
-        String majorName = (c != null && c.getMajor() != null) 
-                ? c.getMajor().getMajorName() 
-                : (user.getMajor() != null ? user.getMajor().getMajorName() : null);
-        String deptName = (c != null && c.getDepartment() != null) 
-                ? c.getDepartment().getDeptName() 
-                : (user.getDepartment() != null ? user.getDepartment().getDeptName() : null);
+        vn.edu.drl.backend.model.Major resolvedMajor = (c != null && c.getMajor() != null) ? c.getMajor() : user.getMajor();
+        vn.edu.drl.backend.model.Department resolvedDept = (c != null && c.getDepartment() != null) ? c.getDepartment() : user.getDepartment();
+        String majorName = resolvedMajor != null ? resolvedMajor.getMajorName() : null;
+        String deptName = resolvedDept != null ? resolvedDept.getDeptName() : null;
+        Long majorId = resolvedMajor != null ? resolvedMajor.getId() : null;
+        Long deptId = resolvedDept != null ? resolvedDept.getId() : null;
+        Long classId = c != null ? c.getId() : null;
         String className = c != null ? c.getClassName() : null;
         String classCode = c != null ? c.getClassCode() : null;
+
+        // Kiểm tra các trường hồ sơ bắt buộc theo UC-AUTH-05 (BUS-AUTH05-01)
+        java.util.List<String> missingFields = new java.util.ArrayList<>();
+        if (user.getFullName() == null || user.getFullName().trim().isEmpty()) {
+            missingFields.add("fullName");
+        }
+        if (user.getUserCode() == null || user.getUserCode().trim().isEmpty()) {
+            missingFields.add("userCode");
+        }
+        if (user.getDob() == null) {
+            missingFields.add("dob");
+        }
+        if (user.getRole() == vn.edu.drl.backend.enu.Role.STUDENT
+                || user.getRole() == vn.edu.drl.backend.enu.Role.CLASS_LEADER
+                || user.getRole() == vn.edu.drl.backend.enu.Role.CLASS_DEPUTY) {
+            if (resolvedDept == null) missingFields.add("department");
+            if (c == null) missingFields.add("classEntity");
+            if (resolvedMajor == null) missingFields.add("major");
+            if (cohort == null || cohort.trim().isEmpty()) missingFields.add("academicCohort");
+        } else if (user.getRole() == vn.edu.drl.backend.enu.Role.DEAN) {
+            if (resolvedDept == null) missingFields.add("department");
+        }
+        boolean profileCompleted = missingFields.isEmpty();
 
         String effectiveCode = user.getUserCode();
         if (effectiveCode == null || effectiveCode.trim().isEmpty()) {
@@ -157,13 +181,19 @@ public class AuthServiceImpl implements AuthService {
             .fullName(user.getFullName())
             .email(user.getEmail())
             .role(user.getRole().name())
+            .positionTitle(user.getPositionTitle())
             .dob(user.getDob())
+            .departmentId(deptId)
             .facultyName(effectiveFaculty)
             .departmentName(effectiveDepartment)
+            .classId(classId)
             .className(className)
             .classCode(classCode)
+            .majorId(majorId)
             .majorName(majorName)
             .academicCohort(cohort)
+            .profileCompleted(profileCompleted)
+            .missingProfileFields(missingFields)
             .signatureSpecimenUrl(user.getSignatureSpecimenUrl())
             .signatureHash(user.getSignatureHash())
             .signatureRegisteredAt(user.getSignatureRegisteredAt())
