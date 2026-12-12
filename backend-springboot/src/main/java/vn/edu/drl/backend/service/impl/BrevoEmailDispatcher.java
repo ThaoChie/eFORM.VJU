@@ -48,7 +48,7 @@ public class BrevoEmailDispatcher {
     @Value("${brevo.enabled:true}")
     private boolean enabled;
 
-    private RestClient createRestClient() {
+    protected RestClient createRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10_000);
         factory.setReadTimeout(15_000);
@@ -108,14 +108,26 @@ public class BrevoEmailDispatcher {
                 )));
             }
 
-            String responseBody = restClient.post()
-                    .uri(apiUrl)
-                    .header("api-key", apiKey.trim())
-                    .header("accept", "application/json")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .body(String.class);
+            int maxAttempts = 3;
+            String responseBody = null;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                    responseBody = restClient.post()
+                            .uri(apiUrl)
+                            .header("api-key", apiKey.trim())
+                            .header("accept", "application/json")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(payload)
+                            .retrieve()
+                            .body(String.class);
+                    break;
+                } catch (Exception ex) {
+                    if (attempt == maxAttempts) {
+                        throw ex;
+                    }
+                    log.warn("[BREVO RETRY {}/{}] Lỗi tạm thời khi gửi email tới {}: {}", attempt, maxAttempts, toEmail, ex.getMessage());
+                }
+            }
 
             String messageId = null;
             if (responseBody != null) {

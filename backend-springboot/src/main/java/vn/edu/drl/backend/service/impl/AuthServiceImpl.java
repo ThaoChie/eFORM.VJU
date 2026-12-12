@@ -1,6 +1,7 @@
 package vn.edu.drl.backend.service.impl;
 
 import vn.edu.drl.backend.service.interfaces.AuthService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import vn.edu.drl.backend.dao.UserRepository;
@@ -21,6 +22,15 @@ public class AuthServiceImpl implements AuthService {
     private final JwtUtil jwtUtil;
     private final vn.edu.drl.backend.dao.PasswordResetTokenRepository passwordResetTokenRepository;
     private final vn.edu.drl.backend.service.interfaces.EmailService emailService;
+
+    @Value("${app.security.default-password:}")
+    private String configuredDefaultPassword;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.ProfileErrorTicketRepository profileErrorTicketRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.service.interfaces.NotificationService notificationService;
 
     public AuthServiceImpl(UserRepository userRepository, 
                            PasswordEncoder passwordEncoder, 
@@ -52,7 +62,7 @@ public class AuthServiceImpl implements AuthService {
         Long classId = user.getClassEntity() != null ? user.getClassEntity().getId() : null;
         
         String token = jwtUtil.generateToken(user.getId(), user.getRole().name(), deptId, classId);
-        boolean isDefaultPassword = passwordEncoder.matches("123456", user.getPasswordHash());
+        boolean isDefaultPassword = isUsingConfiguredDefaultPassword(user.getPasswordHash());
         boolean firstLogin = Boolean.TRUE.equals(user.getIsFirstLogin()) 
                 || Boolean.TRUE.equals(user.getMustChangePassword()) 
                 || isDefaultPassword;
@@ -105,6 +115,11 @@ public class AuthServiceImpl implements AuthService {
         user.setIsFirstLogin(false);
         user.setMustChangePassword(false);
         userRepository.saveAndFlush(user);
+        try {
+            emailService.sendPasswordChangedEmail(user);
+        } catch (Exception ignored) {
+            // EML-02 non-blocking per BUS-NOTIF01-06
+        }
     }
 
     public vn.edu.drl.backend.dto.response.AuthUserResponse me(Long userId) {
@@ -141,7 +156,7 @@ public class AuthServiceImpl implements AuthService {
         String effectiveFaculty = deptName != null ? deptName : (user.getRole() == vn.edu.drl.backend.enu.Role.DEAN ? "Khoa Công nghệ Thông tin" : null);
         String effectiveDepartment = deptName != null ? deptName : (user.getRole() == vn.edu.drl.backend.enu.Role.ADMIN ? "Phòng Đào tạo & CTSV" : (user.getRole() == vn.edu.drl.backend.enu.Role.DEAN ? "Khoa Công nghệ Thông tin" : null));
 
-        boolean isDefaultPassword = passwordEncoder.matches("123456", user.getPasswordHash());
+        boolean isDefaultPassword = isUsingConfiguredDefaultPassword(user.getPasswordHash());
         boolean firstLogin = Boolean.TRUE.equals(user.getIsFirstLogin()) 
                 || Boolean.TRUE.equals(user.getMustChangePassword()) 
                 || isDefaultPassword;
@@ -163,7 +178,13 @@ public class AuthServiceImpl implements AuthService {
             .signatureSpecimenUrl(user.getSignatureSpecimenUrl())
             .signatureHash(user.getSignatureHash())
             .signatureRegisteredAt(user.getSignatureRegisteredAt())
-            .isSignatureLocked(Boolean.TRUE.equals(user.getIsSignatureLocked()))
+            .isSignatureLocked(
+                user.getSignatureSpecimenUrl() != null && !user.getSignatureSpecimenUrl().trim().isEmpty()
+                    ? (Boolean.TRUE.equals(user.getIsSignatureLocked())
+                        || user.getSignatureUnlockedUntil() == null
+                        || user.getSignatureUnlockedUntil().isBefore(java.time.Instant.now()))
+                    : Boolean.TRUE.equals(user.getIsSignatureLocked())
+            )
             .isFirstLogin(firstLogin)
             .mustChangePassword(firstLogin)
             .emailRemindersEnabled(!Boolean.FALSE.equals(user.getEmailRemindersEnabled()))
@@ -224,7 +245,10 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void resetPassword(vn.edu.drl.backend.dto.request.ResetPasswordRequest request) {
-        String newPwd = request != null && request.getNewPassword() != null ? request.getNewPassword().trim() : "";
+        if (request == null) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-010: Yêu cầu đặt lại mật khẩu không hợp lệ.");
+        }
+        String newPwd = request.getNewPassword() != null ? request.getNewPassword().trim() : "";
         boolean hasUpper = newPwd.chars().anyMatch(Character::isUpperCase);
         boolean hasLower = newPwd.chars().anyMatch(Character::isLowerCase);
         boolean hasDigit = newPwd.chars().anyMatch(Character::isDigit);
@@ -277,5 +301,55 @@ public class AuthServiceImpl implements AuthService {
             user.setEmailClassUpdatesEnabled(request.getEmailClassUpdatesEnabled());
         }
         userRepository.save(user);
+    }
+
+    @Override
+    public void reportProfileError(Long userId, String fieldName, String description, String evidenceUrl) {
+        if (fieldName == null || fieldName.trim().isEmpty() || description == null || description.trim().isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("Vui lòng nhập trường thông tin bị sai và lý do điều chỉnh.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("Không tìm thấy người dùng"));
+        if (profileErrorTicketRepository != null) {
+            vn.edu.drl.backend.model.ProfileErrorTicket ticket = new vn.edu.drl.backend.model.ProfileErrorTicket();
+            ticket.setUserId(userId);
+            ticket.setFieldName(fieldName.trim());
+            ticket.setDescription(description.trim());
+            ticket.setEvidenceUrl(evidenceUrl);
+            profileErrorTicketRepository.save(ticket);
+        }
+        if (notificationService != null) {
+            try {
+                java.util.List<User> admins = userRepository.findByRole(vn.edu.drl.backend.enu.Role.ADMIN);
+                notificationService.createBatchNotifications(
+                        admins,
+                        "Yêu cầu điều chỉnh thông tin hồ sơ",
+                        user.getFullName() + " (" + (user.getUserCode() != null ? user.getUserCode() : user.getEmail()) + ") báo sai sót trường: " + fieldName.trim(),
+                        vn.edu.drl.backend.enu.NotificationType.SYSTEM,
+                        "/admin/directory/users"
+                );
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    public vn.edu.drl.backend.dto.response.AuthUserResponse completeProfile(Long userId, String fullName, String dob) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("Không tìm thấy người dùng"));
+        if ((user.getFullName() == null || user.getFullName().trim().isEmpty()) && fullName != null && !fullName.trim().isEmpty()) {
+            user.setFullName(fullName.trim());
+        }
+        if (user.getDob() == null && dob != null && !dob.trim().isEmpty()) {
+            user.setDob(java.time.LocalDate.parse(dob.trim()));
+        }
+        userRepository.save(user);
+        return me(userId);
+    }
+
+    private boolean isUsingConfiguredDefaultPassword(String passwordHash) {
+        return configuredDefaultPassword != null
+                && !configuredDefaultPassword.isBlank()
+                && passwordHash != null
+                && passwordEncoder.matches(configuredDefaultPassword, passwordHash);
     }
 }

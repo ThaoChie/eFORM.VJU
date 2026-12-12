@@ -26,6 +26,8 @@ export default function BatchDetailPage() {
   const [sign, setSign] = useState(false)
   const [progress, setProgress] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [batchResults, setBatchResults] = useState([])
+  const [retrying, setRetrying] = useState(false)
 
   // Modal trả lại phiếu (Reject)
   const [rejectModalOpen, setRejectModalOpen] = useState(false)
@@ -172,6 +174,10 @@ export default function BatchDetailPage() {
       toast.error("Vui lòng chọn ít nhất 1 phiếu chờ duyệt để ký.")
       return
     }
+    if (selected.length > 50) {
+      toast.error("ERR-051: Lô vượt quá 50 phiếu. Vui lòng chia nhỏ lô.")
+      return
+    }
 
     if (!deanSig) {
       toast.error("Bạn chưa có chữ ký số. Vui lòng tải lên chữ ký trước khi duyệt.")
@@ -182,32 +188,87 @@ export default function BatchDetailPage() {
     setSign(true)
   }
 
+  const mapBatchResults = (res, ids) => {
+    const formMap = new Map(forms.map((f) => [String(f.id), f]))
+    const apiResults = Array.isArray(res?.results) ? res.results : []
+    if (apiResults.length === 0) {
+      return ids.map((id) => {
+        const f = formMap.get(String(id))
+        return {
+          scoreFormId: id,
+          studentName: f?.name || `Phiếu #${id}`,
+          studentCode: f?.studentCode || "",
+          success: true,
+          errorReason: null,
+        }
+      })
+    }
+    return apiResults.map((r) => {
+      const f = formMap.get(String(r.scoreFormId))
+      return {
+        ...r,
+        studentName: f?.name || `Phiếu #${r.scoreFormId}`,
+        studentCode: f?.studentCode || "",
+      }
+    })
+  }
+
   const handleConfirmBatchSign = async () => {
     setSign(false)
     setSubmitting(true)
+    setBatchResults([])
+    setProgress(true)
     const selectedIds = selected.filter(Boolean)
 
     try {
-      if (selectedIds.length > 0) {
-        await client.post("/workflow/dean/approve-batch", {
-          ids: selectedIds.map(Number),
-          signatureBase64: deanSig,
-        })
+      const res = selectedIds.length > 0
+        ? await client.post("/workflow/dean/approve-batch", {
+            ids: selectedIds.map(Number),
+            signatureBase64: deanSig,
+          })
+        : { results: [] }
+      const mapped = mapBatchResults(res, selectedIds)
+      setBatchResults(mapped)
+      const okCount = mapped.filter((r) => r.success).length
+      const failCount = mapped.length - okCount
+      if (failCount === 0) {
+        toast.success(`Đã ký và phê duyệt thành công ${okCount} phiếu!`)
+      } else {
+        toast.error(`Hoàn tất ${okCount} phiếu, lỗi ${failCount} phiếu. Bạn có thể bấm Thử lại.`)
       }
-      setProgress(true)
-      toast.success(`Đã ký và phê duyệt thành công ${selectedIds.length} phiếu!`)
     } catch (err) {
       toast.error(err.message || "Lỗi khi ký duyệt lô")
+      setProgress(false)
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleRetryFailed = async (failedIds) => {
+    if (!failedIds || failedIds.length === 0) return
+    setRetrying(true)
+    try {
+      const res = await client.post("/workflow/dean/retry-batch", {
+        ids: failedIds.map(Number),
+        signatureBase64: deanSig,
+      })
+      const retriedMap = new Map(mapBatchResults(res, failedIds).map((r) => [String(r.scoreFormId), r]))
+      setBatchResults((prev) =>
+        prev.map((item) => retriedMap.get(String(item.scoreFormId)) || item)
+      )
+      toast.success("Đã chạy lại các phiếu lỗi.")
+    } catch (err) {
+      toast.error(err.message || "Lỗi khi thử lại các phiếu lỗi")
+    } finally {
+      setRetrying(false)
     }
   }
 
   // Trưởng khoa trả lại phiếu (Reject)
   const handleConfirmReject = async () => {
     if (!currentForm?.id) return
-    if (!rejectReason.trim()) {
-      toast.error("Vui lòng nhập lý do trả lại phiếu")
+    if (!rejectReason.trim() || rejectReason.trim().length < 10) {
+      toast.error("ERR-027: Lý do trả lại phải từ 10 đến 1.000 ký tự.")
       return
     }
 
@@ -532,7 +593,7 @@ export default function BatchDetailPage() {
               deanSignature={
                 activeDetail?.deanSignature ||
                 ((currentForm?.status === "DEAN_APPROVED" || activeDetail?.status === "DEAN_APPROVED")
-                  ? (deanSig || (activeDetail?.deanName || user?.fullName || "Trưởng Khoa CNTT"))
+                  ? (deanSig || null)
                   : null)
               }
               deanName={activeDetail?.deanName || user?.fullName || "Trưởng Khoa CNTT"}
@@ -607,6 +668,10 @@ export default function BatchDetailPage() {
       <Modal open={progress} title="Tiến trình ký duyệt lô" wide onClose={() => {}}>
         <BatchSignProgress
           count={selected.length}
+          results={batchResults}
+          processing={submitting}
+          retrying={retrying}
+          onRetryFailed={handleRetryFailed}
           onClose={() => {
             setProgress(false)
             setSelected([])

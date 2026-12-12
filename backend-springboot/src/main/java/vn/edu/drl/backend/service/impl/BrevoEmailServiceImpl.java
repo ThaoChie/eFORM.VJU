@@ -36,7 +36,11 @@ public class BrevoEmailServiceImpl implements EmailService {
         if (appBaseUrl == null || appBaseUrl.trim().isEmpty() || appBaseUrl.contains("localhost") || appBaseUrl.contains("127.0.0.1")) {
             return "https://e-form-vju-staging.vercel.app";
         }
-        return appBaseUrl.trim().replaceAll("/+$", "");
+        String normalized = appBaseUrl.trim();
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 
     /**
@@ -107,6 +111,43 @@ public class BrevoEmailServiceImpl implements EmailService {
                 "[VJU E-DRL] Thông báo cấp quyền thay đổi chữ ký số cá nhân",
                 html,
                 "SIGNATURE_PERMISSION_GRANTED",
+                null,
+                null
+        );
+    }
+
+    @Override
+    public void sendPasswordChangedEmail(User user) {
+        if (user == null || user.getEmail() == null) return;
+        String loginUrl = getBaseUrl() + "/login";
+        String html = EmailTemplateBuilder.buildPasswordChangedEmail(user.getFullName(), loginUrl);
+        sendEmailRawAsync(
+                user.getEmail(),
+                user.getFullName(),
+                "[VJU E-DRL] Thông báo thay đổi mật khẩu",
+                html,
+                "PASSWORD_CHANGED",
+                null,
+                null
+        );
+    }
+
+    @Override
+    public void sendSignatureChangedEmail(User user, String fingerprint) {
+        if (user == null || user.getEmail() == null) return;
+        String roleSeg = user.getRole() != null ? user.getRole().name().toLowerCase().replace("_", "-") : "student";
+        String signatureUrl = getBaseUrl() + "/" + roleSeg + "/signature";
+        String html = EmailTemplateBuilder.buildSignatureChangedEmail(
+                user.getFullName(),
+                fingerprint != null ? fingerprint : "",
+                signatureUrl
+        );
+        sendEmailRawAsync(
+                user.getEmail(),
+                user.getFullName(),
+                "[VJU E-DRL] Thông báo thay đổi chữ ký số cá nhân",
+                html,
+                "SIGNATURE_CHANGED",
                 null,
                 null
         );

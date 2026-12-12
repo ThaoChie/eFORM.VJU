@@ -243,6 +243,12 @@ export default function ReviewDetailPage() {
       navigate("/class-leader/signature")
       return
     }
+    if (!comment.trim() || comment.trim().length < 10) {
+      const msg = "ERR-026: Vui lòng nhập nhận xét đánh giá từ 10 đến 1.000 ký tự."
+      setError(msg)
+      toast.error(msg)
+      return
+    }
 
     setError("")
     setSignModalOpen(true)
@@ -287,8 +293,8 @@ export default function ReviewDetailPage() {
       return
     }
 
-    if (!rejectReasonText.trim()) {
-      toast.error("Vui lòng nhập lý do trả lại phiếu")
+    if (!rejectReasonText.trim() || rejectReasonText.trim().length < 10) {
+      toast.error("ERR-027: Lý do trả lại phải từ 10 đến 1.000 ký tự.")
       return
     }
 
@@ -629,12 +635,12 @@ export default function ReviewDetailPage() {
         </div>
 
         <Textarea
-          label="Nhận xét đánh giá cấp lớp"
+          label={`Nhận xét đánh giá cấp lớp (${comment.trim().length}/1000 ký tự)`}
           value={comment}
           maxLength={1000}
           disabled={isSelfForm}
           onChange={(e) => setComment(e.target.value)}
-          placeholder={isSelfForm ? "Không khả dụng cho phiếu của chính mình" : "Nhập nhận xét hoặc ý kiến của ban cán sự lớp về phiếu rèn luyện này..."}
+          placeholder={isSelfForm ? "Không khả dụng cho phiếu của chính mình" : "Nhập nhận xét (tối thiểu 10 ký tự) của ban cán sự lớp về phiếu rèn luyện này..."}
           error={error}
         />
       </div>
@@ -643,7 +649,8 @@ export default function ReviewDetailPage() {
       <SignConfirmModal
         open={signModalOpen}
         level={2}
-        userName={currentUser?.fullName || "Lớp trưởng"}
+        userName={currentUser?.fullName || "Cán bộ lớp"}
+        positionLabel={currentUser?.positionTitle || "Lớp trưởng"}
         signatureImage={classLeaderSig}
         onNavigateToSignature={() => navigate("/class-leader/signature")}
         summaryData={{
@@ -685,11 +692,11 @@ export default function ReviewDetailPage() {
             <b>{detail.studentName}</b> sẽ nhận được thông báo kèm lý do để tiến hành sửa đổi và nộp lại.
           </p>
           <Textarea
-            label="Lý do trả lại phiếu (Bắt buộc)"
+            label={`Lý do trả lại phiếu — Bắt buộc (${rejectReasonText.trim().length}/1000 ký tự)`}
             value={rejectReasonText}
             maxLength={1000}
             onChange={(e) => setRejectReasonText(e.target.value)}
-            placeholder="Ví dụ: Thiếu minh chứng cho tiêu chí 1.2; điểm tự chấm GPA chưa khớp bảng điểm..."
+            placeholder="Ví dụ (tối thiểu 10 ký tự): Thiếu minh chứng cho tiêu chí 1.2; điểm tự chấm GPA chưa khớp bảng điểm..."
             rows={4}
           />
         </div>

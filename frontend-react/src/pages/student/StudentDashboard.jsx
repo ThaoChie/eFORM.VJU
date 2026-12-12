@@ -34,7 +34,7 @@ export default function StudentDashboard() {
     return <div className="p-8 text-center text-muted">Đang tải dữ liệu tổng quan sinh viên...</div>
   }
 
-  const isLeader = data?.isLeader ?? ["class-leader", "class-deputy", "CLASS_LEADER", "CLASS_DEPUTY"].includes(user?.role)
+  const isLeader = data?.isLeader ?? ["class-leader", "CLASS_LEADER"].includes(user?.role)
   const pendingLeaderReviews = data?.pendingLeaderReviews || 0
   const hasSignature = data?.hasSignature ?? !!user?.signatureSpecimenUrl
 

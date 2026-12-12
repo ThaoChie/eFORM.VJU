@@ -103,4 +103,32 @@ public class AuthController {
         authService.updateNotificationPreferences(currentUserId, request);
         return ApiResponse.success(Map.of("message", "Cập nhật tùy chọn thông báo thành công."));
     }
+
+    @PostMapping("/profile-error-ticket")
+    public ApiResponse<Map<String, String>> reportProfileError(@RequestBody Map<String, String> body) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        if (currentUserId == null) {
+            throw new RuntimeException("UNAUTHORIZED");
+        }
+        authService.reportProfileError(
+                currentUserId,
+                body != null ? body.get("fieldName") : null,
+                body != null ? body.get("description") : null,
+                body != null ? body.get("evidenceUrl") : null
+        );
+        return ApiResponse.success(Map.of("message", "Đã gửi yêu cầu điều chỉnh thông tin tới Quản trị viên."));
+    }
+
+    @PutMapping("/complete-profile")
+    public ApiResponse<vn.edu.drl.backend.dto.response.AuthUserResponse> completeProfile(@RequestBody Map<String, String> body) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        if (currentUserId == null) {
+            throw new RuntimeException("UNAUTHORIZED");
+        }
+        return ApiResponse.success(authService.completeProfile(
+                currentUserId,
+                body != null ? body.get("fullName") : null,
+                body != null ? body.get("dob") : null
+        ));
+    }
 }

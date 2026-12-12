@@ -1120,65 +1120,70 @@ export default function ComposePage() {
         </div>
       </div>
 
-      {/* 2. TAB ĐIỀU HƯỚNG: BẢNG TỰ CHẤM / BẢN XEM TRƯỚC PDF */}
-      <div className="mb-4 flex gap-1 border-b border-line bg-white px-2 rounded-t-xl">
-        <button
-          type="button"
-          onClick={() => setActiveTab("FORM")}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold transition border-b-2 cursor-pointer ${
-            activeTab === "FORM"
-              ? "border-brand text-brand shadow-xs"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          <PenTool className="size-4" />
-          <span>Bảng tự chấm điểm</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("PREVIEW")}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold transition border-b-2 cursor-pointer ${
-            activeTab === "PREVIEW"
-              ? "border-brand text-brand shadow-xs"
-              : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          <FileText className="size-4" />
-          <span>Bản xem trước PDF (Chuẩn Word 2026 - Có chữ ký)</span>
-        </button>
+      {/* 2. BỐ CỤC SONG SONG SPLIT-SCREEN (TRÁI: CHẤM ĐIỂM, PHẢI: XEM TRƯỚC PDF) + TAB CHO MÀN HÌNH NHỎ */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white px-2 rounded-t-xl lg:hidden">
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab("FORM")}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold transition border-b-2 cursor-pointer ${
+              activeTab === "FORM"
+                ? "border-brand text-brand shadow-xs"
+                : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <PenTool className="size-4" />
+            <span>Bảng tự chấm điểm</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("PREVIEW")}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold transition border-b-2 cursor-pointer ${
+              activeTab === "PREVIEW"
+                ? "border-brand text-brand shadow-xs"
+                : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <FileText className="size-4" />
+            <span>Bản xem trước PDF</span>
+          </button>
+        </div>
       </div>
 
-      {activeTab === "FORM" ? (
-        <div className="w-full pb-16">{leftPane}</div>
-      ) : (
-        <div className="w-full pb-16">
-          <PdfViewer
-            user={{
-              id: user?.id,
-              studentId: user?.id,
-              fullName: studentFullName,
-              userID: studentCode,
-              userCode: studentCode,
-              className: studentClass,
-              majorName: studentMajor,
-              facultyName: studentFaculty,
-              academicCohort: studentCohort,
-              dob: studentDob,
-              signatureSpecimenUrl: currentSignatureImg || studentSignature || user?.signatureSpecimenUrl,
-            }}
-            semesterName={semesterTitle}
-            academicYear="2026 - 2027"
-            scores={scores}
-            classScores={classScores}
-            studentTotal={totalScore}
-            studentSignature={currentSignatureImg || studentSignature || user?.signatureSpecimenUrl}
-            classSignature={status === "CLASS_APPROVED" || status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? classSignature : null}
-            classLeaderName={status === "CLASS_APPROVED" || status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (classLeaderName || "Lớp trưởng") : ""}
-            deanSignature={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? deanSignature : null}
-            deanName={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (deanName || "Trưởng Khoa CNTT") : ""}
-          />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-16">
+        <div className={`lg:col-span-7 ${activeTab === "FORM" ? "block" : "hidden lg:block"}`}>
+          {leftPane}
         </div>
-      )}
+        <div className={`lg:col-span-5 ${activeTab === "PREVIEW" ? "block" : "hidden lg:block"}`}>
+          <div className="lg:sticky lg:top-20">
+            <PdfViewer
+              user={{
+                id: user?.id,
+                studentId: user?.id,
+                fullName: studentFullName,
+                userID: studentCode,
+                userCode: studentCode,
+                className: studentClass,
+                majorName: studentMajor,
+                facultyName: studentFaculty,
+                academicCohort: studentCohort,
+                dob: studentDob,
+                signatureSpecimenUrl: currentSignatureImg || studentSignature || user?.signatureSpecimenUrl,
+              }}
+              semesterName={semesterTitle}
+              academicYear="2026 - 2027"
+              scores={scores}
+              classScores={classScores}
+              studentTotal={totalScore}
+              studentSignature={currentSignatureImg || studentSignature || user?.signatureSpecimenUrl}
+              classSignature={status === "CLASS_APPROVED" || status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? classSignature : null}
+              classLeaderName={status === "CLASS_APPROVED" || status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (classLeaderName || "Lớp trưởng") : ""}
+              deanSignature={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? deanSignature : null}
+              deanName={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (deanName || "Trưởng Khoa CNTT") : ""}
+            />
+          </div>
+        </div>
+      </div>
 
       {/* 3. MODAL 1: BẠN CÓ THAY ĐỔI CHƯA LƯU (KHI BẤM QUAY LẠI) */}
       <Modal

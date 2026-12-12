@@ -113,18 +113,14 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
         if (deanSigImg != null && studentSig != null && deanSigImg.equals(studentSig)) {
             deanSigImg = null;
         }
-        if (deanSigImg == null || deanSigImg.trim().isEmpty() || deanSigImg.startsWith("DEAN")) {
-            deanSigImg = vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                deanUser != null ? deanUser.getFullName() : "Nguyễn Văn C",
-                "Trưởng Khoa",
-                new java.awt.Color(136, 19, 55)
-            );
+        if (deanSigImg != null && (deanSigImg.trim().isEmpty() || deanSigImg.startsWith("DEAN"))) {
+            deanSigImg = null;
         }
-        if (deanSigImg != null && !deanSigImg.trim().isEmpty()) {
+        if (deanSigImg != null) {
             deanSigImg = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(deanSigImg);
             if (deanUser != null && (deanUser.getSignatureSpecimenUrl() == null || deanUser.getSignatureSpecimenUrl().trim().isEmpty())) {
                 deanUser.setSignatureSpecimenUrl(deanSigImg);
-                deanUser.setIsSignatureLocked(true);
+                deanUser.setIsSignatureLocked(false);
                 deanUser.setSignatureRegisteredAt(java.time.Instant.now());
                 userRepository.save(deanUser);
             }
@@ -166,8 +162,7 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
         try {
             objectKey = storageService.uploadBytes(pdfBytes, "signed-pdfs", "application/pdf");
         } catch (Exception e) {
-            System.err.println("Storage upload warning: " + e.getMessage());
-            objectKey = "signed_pdf_" + form.getId() + ".pdf";
+            throw new RuntimeException("ERR-030: Không thể lưu PDF lên MinIO: " + e.getMessage(), e);
         }
 
         // 6. Update DB

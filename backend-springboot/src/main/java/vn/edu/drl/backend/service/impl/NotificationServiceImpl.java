@@ -25,6 +25,9 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
+
     @Transactional
     public void createNotification(Long userId, String title, String content, NotificationType type, String linkUrl) {
         User user = userRepository.findById(userId)
@@ -37,7 +40,25 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setType(type);
         notification.setLinkUrl(linkUrl);
         
-        notificationRepository.save(notification);
+        Notification saved = notificationRepository.save(notification);
+        pushRealtime(userId, saved);
+    }
+
+    private void pushRealtime(Long userId, Notification notification) {
+        if (messagingTemplate == null || userId == null || notification == null) return;
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("id", notification.getId());
+            payload.put("title", notification.getTitle());
+            payload.put("content", notification.getContent());
+            payload.put("type", notification.getType() != null ? notification.getType().name() : null);
+            payload.put("linkUrl", notification.getLinkUrl());
+            payload.put("isRead", Boolean.TRUE.equals(notification.getIsRead()));
+            payload.put("createdAt", notification.getCreatedAt() != null ? notification.getCreatedAt().toString() : java.time.Instant.now().toString());
+            messagingTemplate.convertAndSend("/topic/notifications/" + userId, payload);
+        } catch (Exception ignored) {
+            // Non-blocking WebSocket push
+        }
     }
 
     @Override
@@ -54,7 +75,12 @@ public class NotificationServiceImpl implements NotificationService {
             n.setLinkUrl(linkUrl);
             notifications.add(n);
         }
-        notificationRepository.saveAll(notifications);
+        List<Notification> savedList = notificationRepository.saveAll(notifications);
+        for (Notification saved : savedList) {
+            if (saved.getUser() != null) {
+                pushRealtime(saved.getUser().getId(), saved);
+            }
+        }
     }
 
     @Override

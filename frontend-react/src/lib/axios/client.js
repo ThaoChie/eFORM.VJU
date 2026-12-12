@@ -74,6 +74,13 @@ client.interceptors.response.use(
     return response.data;
   },
   (error) => {
+    if (error.response && error.response.status === 401) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.href = '/login?expired=1';
+      }
+    }
     if (error.response && error.response.data && error.response.data.message) {
       error.message = error.response.data.message;
     }

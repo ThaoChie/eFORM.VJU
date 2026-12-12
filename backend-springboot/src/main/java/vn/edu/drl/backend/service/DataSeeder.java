@@ -1,5 +1,6 @@
 package vn.edu.drl.backend.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,6 +23,9 @@ public class DataSeeder implements CommandLineRunner {
     private final MajorRepository majorRepository;
     private final vn.edu.drl.backend.dao.SignatureLogRepository signatureLogRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @Value("${app.security.default-password:}")
+    private String configuredDefaultPassword;
 
     public DataSeeder(DepartmentRepository departmentRepository,
                       ClassRepository classRepository,
@@ -66,7 +70,10 @@ public class DataSeeder implements CommandLineRunner {
                 semesterRepository.save(sem);
             }
 
-            String defaultPassword = passwordEncoder.encode("123456");
+            String initialPwd = (configuredDefaultPassword != null && !configuredDefaultPassword.isBlank())
+                    ? configuredDefaultPassword
+                    : java.util.UUID.randomUUID().toString();
+            String defaultPassword = passwordEncoder.encode(initialPwd);
 
             User admin = new User();
             admin.setEmail("admin@drl.edu.vn");
@@ -162,17 +169,14 @@ public class DataSeeder implements CommandLineRunner {
                         u.setUserCode("ADMIN01");
                         changed = true;
                     } else if (u.getRole() == Role.CLASS_LEADER) {
-                        u.setUserCode("LT2026001");
-                        changed = true;
-                    } else if (u.getRole() == Role.CLASS_DEPUTY) {
-                        u.setUserCode("LP2026001");
+                        u.setUserCode("Lớp phó".equalsIgnoreCase(u.getPositionTitle()) ? "LP2026001" : "LT2026001");
                         changed = true;
                     } else if (u.getRole() == Role.STUDENT) {
                         u.setUserCode("SV2026001");
                         changed = true;
                     }
                 }
-                if (u.getClassEntity() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY)) {
+                if (u.getClassEntity() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER)) {
                     u.setClassEntity(defaultClass);
                     changed = true;
                 }
@@ -180,7 +184,7 @@ public class DataSeeder implements CommandLineRunner {
                     u.setDepartment(defaultDept);
                     changed = true;
                 }
-                if (u.getDob() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY)) {
+                if (u.getDob() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER)) {
                     u.setDob(LocalDate.of(2004, 9, 15));
                     changed = true;
                 }
@@ -199,7 +203,8 @@ public class DataSeeder implements CommandLineRunner {
                         changed = true;
                     }
                 }
-                if (u.getPasswordHash() != null && passwordEncoder.matches("123456", u.getPasswordHash())) {
+                if (u.getPasswordHash() != null && configuredDefaultPassword != null && !configuredDefaultPassword.isBlank()
+                        && passwordEncoder.matches(configuredDefaultPassword, u.getPasswordHash())) {
                     if (!Boolean.TRUE.equals(u.getIsFirstLogin()) || !Boolean.TRUE.equals(u.getMustChangePassword())) {
                         u.setIsFirstLogin(true);
                         u.setMustChangePassword(true);

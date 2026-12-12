@@ -70,7 +70,10 @@ public class ClassServiceImpl implements ClassService {
         }
         res.setStudentCount(userRepo.countByClassEntityId(c.getId()));
 
-        List<User> leaders = userRepo.findByClassEntityIdAndRole(c.getId(), Role.CLASS_LEADER);
+        List<User> classOfficers = userRepo.findByClassEntityIdAndRole(c.getId(), Role.CLASS_LEADER);
+        List<User> leaders = classOfficers.stream()
+                .filter(u -> !"Lớp phó".equalsIgnoreCase(u.getPositionTitle()))
+                .collect(Collectors.toList());
         res.setLeaders(leaders.stream().map(u -> {
             ClassResponse.UserDto d = new ClassResponse.UserDto();
             d.setId(u.getId());
@@ -79,7 +82,9 @@ public class ClassServiceImpl implements ClassService {
             return d;
         }).collect(Collectors.toList()));
 
-        List<User> deputies = userRepo.findByClassEntityIdAndRole(c.getId(), Role.CLASS_DEPUTY);
+        List<User> deputies = classOfficers.stream()
+                .filter(u -> "Lớp phó".equalsIgnoreCase(u.getPositionTitle()))
+                .collect(Collectors.toList());
         res.setDeputies(deputies.stream().map(u -> {
             ClassResponse.UserDto d = new ClassResponse.UserDto();
             d.setId(u.getId());
@@ -147,18 +152,17 @@ public class ClassServiceImpl implements ClassService {
     private void updateOfficers(Long classId, List<Long> newLeaderIds, List<Long> newDeputyIds) {
         if (newLeaderIds == null) newLeaderIds = new ArrayList<>();
         if (newDeputyIds == null) newDeputyIds = new ArrayList<>();
-
-        List<User> currentLeaders = userRepo.findByClassEntityIdAndRole(classId, Role.CLASS_LEADER);
-        for (User u : currentLeaders) {
-            if (!newLeaderIds.contains(u.getId())) {
-                u.setRole(Role.STUDENT);
-                userRepo.save(u);
-            }
+        if (newLeaderIds.size() > 1) {
+            throw new vn.edu.drl.backend.exception.BusinessException("Mỗi lớp chỉ được phép có tối đa 1 Lớp trưởng đang hoạt động.");
         }
-        List<User> currentDeputies = userRepo.findByClassEntityIdAndRole(classId, Role.CLASS_DEPUTY);
-        for (User u : currentDeputies) {
-            if (!newDeputyIds.contains(u.getId())) {
+
+        List<User> currentOfficers = userRepo.findByClassEntityIdAndRole(classId, Role.CLASS_LEADER);
+        for (User u : currentOfficers) {
+            boolean isDeputy = "Lớp phó".equalsIgnoreCase(u.getPositionTitle());
+            if ((!isDeputy && !newLeaderIds.contains(u.getId()))
+                    || (isDeputy && !newDeputyIds.contains(u.getId()))) {
                 u.setRole(Role.STUDENT);
+                u.setPositionTitle("Thành viên");
                 userRepo.save(u);
             }
         }
@@ -166,6 +170,7 @@ public class ClassServiceImpl implements ClassService {
         for (Long id : newLeaderIds) {
             userRepo.findById(id).ifPresent(u -> {
                 u.setRole(Role.CLASS_LEADER);
+                u.setPositionTitle("Lớp trưởng");
                 ClassEntity ce = new ClassEntity(); ce.setId(classId);
                 u.setClassEntity(ce);
                 userRepo.save(u);
@@ -173,7 +178,8 @@ public class ClassServiceImpl implements ClassService {
         }
         for (Long id : newDeputyIds) {
             userRepo.findById(id).ifPresent(u -> {
-                u.setRole(Role.CLASS_DEPUTY);
+                u.setRole(Role.CLASS_LEADER);
+                u.setPositionTitle("Lớp phó");
                 ClassEntity ce = new ClassEntity(); ce.setId(classId);
                 u.setClassEntity(ce);
                 userRepo.save(u);
@@ -395,8 +401,9 @@ public class ClassServiceImpl implements ClassService {
                     // Clear old leaders/deputies for this class
                     List<User> oldUsers = userRepo.findByClassEntityId(c.getId());
                     for (User ou : oldUsers) {
-                        if (ou.getRole() == Role.CLASS_LEADER || ou.getRole() == Role.CLASS_DEPUTY) {
+                        if (ou.getRole() == Role.CLASS_LEADER) {
                             ou.setRole(Role.STUDENT);
+                            ou.setPositionTitle("Thành viên");
                             userRepo.save(ou);
                         }
                     }
@@ -404,6 +411,7 @@ public class ClassServiceImpl implements ClassService {
                     // Set new ones
                     for (User l : validLeaders) {
                         l.setRole(Role.CLASS_LEADER);
+                        l.setPositionTitle("Lớp trưởng");
                         l.setClassEntity(c);
                         if (l.getDepartment() == null && c.getDepartment() != null) {
                             l.setDepartment(c.getDepartment());
@@ -415,7 +423,8 @@ public class ClassServiceImpl implements ClassService {
                     }
                     
                     for (User d : validDeputies) {
-                        d.setRole(Role.CLASS_DEPUTY);
+                        d.setRole(Role.CLASS_LEADER);
+                        d.setPositionTitle("Lớp phó");
                         d.setClassEntity(c);
                         if (d.getDepartment() == null && c.getDepartment() != null) {
                             d.setDepartment(c.getDepartment());

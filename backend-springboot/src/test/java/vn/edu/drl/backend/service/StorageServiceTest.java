@@ -12,6 +12,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -38,5 +40,19 @@ class StorageServiceTest {
         
         assertNotNull(filename);
         verify(minioClient, times(1)).putObject(any(PutObjectArgs.class));
+    }
+
+    @Test
+    void uploadBytesAndPresignedUrlAndGetFileBytes_Success() throws Exception {
+        String bytesKey = storageService.uploadBytes("abc".getBytes(), "bucket", "application/pdf");
+        assertNotNull(bytesKey);
+
+        when(minioClient.getPresignedObjectUrl(any())).thenReturn("https://minio/url");
+        assertEquals("https://minio/url", storageService.getPresignedUrl("bucket", bytesKey));
+
+        io.minio.GetObjectResponse mockResp = mock(io.minio.GetObjectResponse.class);
+        when(mockResp.readAllBytes()).thenReturn("abc".getBytes());
+        when(minioClient.getObject(any())).thenReturn(mockResp);
+        assertArrayEquals("abc".getBytes(), storageService.getFileBytes("bucket", bytesKey));
     }
 }

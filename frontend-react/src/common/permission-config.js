@@ -93,6 +93,11 @@ export const menus = {
           icon: CalendarDays,
         },
         {
+          label: "Danh mục học kỳ",
+          path: "/admin/semesters",
+          icon: CalendarDays,
+        },
+        {
           label: "Phiên bản biểu mẫu",
           path: "/admin/form-versions",
           icon: FileStack,
