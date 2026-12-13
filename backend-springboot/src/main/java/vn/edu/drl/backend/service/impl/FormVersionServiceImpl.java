@@ -212,6 +212,36 @@ public class FormVersionServiceImpl implements FormVersionService {
     }
 
     private void validateTotalScore100(FormVersion formVersion) {
+        String json = formVersion.getTemplateLayoutJson();
+        if (json != null && !json.trim().isEmpty() && !json.trim().equals("{}")) {
+            try {
+                JsonNode root = objectMapper.readTree(json);
+                JsonNode blocks = root.get("blocks");
+                if (blocks != null && blocks.isArray() && !blocks.isEmpty()) {
+                    BigDecimal jsonTotal = BigDecimal.ZERO;
+                    for (JsonNode block : blocks) {
+                        if (block.hasNonNull("maxScore")) {
+                            jsonTotal = jsonTotal.add(new BigDecimal(block.get("maxScore").asText("0")));
+                        } else if (block.has("criteria") && block.get("criteria").isArray()) {
+                            for (JsonNode crit : block.get("criteria")) {
+                                if (crit.hasNonNull("maxScore")) {
+                                    jsonTotal = jsonTotal.add(new BigDecimal(crit.get("maxScore").asText("0")));
+                                }
+                            }
+                        }
+                    }
+                    if (jsonTotal.compareTo(new BigDecimal("100")) != 0) {
+                        throw new RuntimeException("ERR-040: Tổng điểm tối đa trong cấu trúc biểu mẫu phải đạt đúng 100 điểm. Hiện tại: " + jsonTotal);
+                    }
+                    return;
+                }
+            } catch (RuntimeException re) {
+                throw re;
+            } catch (Exception e) {
+                throw new RuntimeException("ERR-040: Cấu trúc JSON biểu mẫu không hợp lệ: " + e.getMessage());
+            }
+        }
+
         List<Criteria> criteriaList = criteriaRepository.findBySemesterId(formVersion.getSemester().getId());
         BigDecimal totalScore = criteriaList.stream()
                 .map(Criteria::getMaxScore)
@@ -252,9 +282,10 @@ public class FormVersionServiceImpl implements FormVersionService {
                 if (code.startsWith("sign_") || code.startsWith("group_") || code.startsWith("crit_") || code.startsWith("block_")) {
                     continue;
                 }
-                Optional<FieldMaster> fieldOpt = fieldMasterRepository.findByFieldCode(code);
-                if (fieldOpt.isPresent() && !Boolean.TRUE.equals(fieldOpt.get().getIsActive())) {
-                    throw new RuntimeException("Mã trường chưa được kích hoạt: " + code);
+                FieldMaster field = fieldMasterRepository.findByFieldCode(code)
+                        .orElseThrow(() -> new RuntimeException("ERR-042: Mã trường không tồn tại trong danh mục: " + code));
+                if (!Boolean.TRUE.equals(field.getIsActive())) {
+                    throw new RuntimeException("ERR-042: Mã trường chưa được kích hoạt: " + code);
                 }
             }
         } catch (Exception e) {
