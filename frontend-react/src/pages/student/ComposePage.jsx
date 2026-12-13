@@ -15,6 +15,7 @@ import {
   Layers,
   Loader2,
   Lock,
+  MoreVertical,
   Paperclip,
   PenTool,
   Plus,
@@ -22,6 +23,7 @@ import {
   Save,
   Send,
   ShieldAlert,
+  Trash2,
   Upload,
   User,
   X,
@@ -84,6 +86,7 @@ export default function ComposePage() {
     removeProof,
     save,
     submit,
+    cancelDraft,
     hasSignature,
     studentSignature,
     classSignature,
@@ -97,6 +100,8 @@ export default function ComposePage() {
   const [unsavedModalOpen, setUnsavedModalOpen] = useState(false)
   const [missingSigModalOpen, setMissingSigModalOpen] = useState(false)
   const [signModalOpen, setSignModalOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [cancelDraftModalOpen, setCancelDraftModalOpen] = useState(false)
   const [validationErrors, setValidationErrors] = useState([])
   const [previewProof, setPreviewProof] = useState(null) // { url, name, type }
   const [activeTab, setActiveTab] = useState("FORM") // "FORM" | "PREVIEW"
@@ -287,13 +292,6 @@ export default function ComposePage() {
       errors.push("Tổng điểm tự chấm không được vượt quá 100 điểm.")
     }
 
-    // Luôn lưu nháp để bảo toàn 100% dữ liệu người dùng đã nhập
-    try {
-      await save()
-    } catch (saveErr) {
-      console.warn("Auto save draft before signature check failed:", saveErr)
-    }
-
     if (errors.length > 0) {
       setValidationErrors(errors)
       window.scrollTo({ top: 120, behavior: "smooth" })
@@ -301,6 +299,13 @@ export default function ComposePage() {
     }
 
     setValidationErrors([])
+
+    try {
+      await save()
+    } catch (saveErr) {
+      toast.error(saveErr.message || "Lỗi khi lưu nháp trước khi đẩy duyệt")
+      return
+    }
 
     // 2. Signature Check: Strictly verify if current student has their own enrolled signature
     if (!currentSignatureImg) {
@@ -371,11 +376,11 @@ export default function ComposePage() {
         continue
       }
 
-      // Max size check: 25MB
-      if (file.size > 25 * 1024 * 1024) {
+      // Max size check: 10MB (VAL-STU03-01 / ERR-021)
+      if (file.size > 10 * 1024 * 1024) {
         setCritUploadError((prev) => ({
           ...prev,
-          [targetField]: `File "${file.name}" vượt quá dung lượng tối đa 25 MB.`,
+          [targetField]: `File "${file.name}" vượt quá dung lượng tối đa 10 MB.`,
         }))
         continue
       }
@@ -412,17 +417,13 @@ export default function ComposePage() {
           [targetField]: { fileName: file.name, percent: 75, status: "uploading" },
         }))
 
-        try {
-          const res = await submissionService.uploadProof(semester?.id, file)
-          const rawUrl = typeof res === "string" ? res : res?.url
-          if (rawUrl) {
-            fileUrl = getProofUrl(rawUrl)
-          }
-        } catch (uploadErr) {
-          console.warn("Upload to server storage failed, falling back to local URL:", uploadErr)
+        const res = await submissionService.uploadProof(semester?.id, file)
+        const rawUrl = typeof res === "string" ? res : res?.url
+        if (!rawUrl) {
+          throw new Error("Máy chủ không trả về đường dẫn tệp minh chứng")
         }
+        fileUrl = getProofUrl(rawUrl)
 
-        // Ưu tiên fileUrl từ máy chủ, kế đến localBlobUrl, cuối cùng là dataUrl
         const finalUrl = fileUrl || localBlobUrl || dataUrl
 
         const newProofItem = {
@@ -524,6 +525,7 @@ export default function ComposePage() {
     REJECTED: { text: "Bị trả lại", bg: "bg-rose-100 text-rose-800 border-rose-200" },
     SUBMITTED: { text: "Đã nộp duyệt", bg: "bg-blue-100 text-blue-800 border-blue-200" },
     CLASS_APPROVED: { text: "Lớp đã thẩm định", bg: "bg-purple-100 text-purple-800 border-purple-200" },
+    DEAN_APPROVED: { text: "Khoa đã duyệt", bg: "bg-emerald-100 text-emerald-800 border-emerald-200" },
     FACULTY_APPROVED: { text: "Khoa đã duyệt", bg: "bg-emerald-100 text-emerald-800 border-emerald-200" },
   }
   const currentStatusBadge = statusLabels[status] || { text: status, bg: "bg-slate-100 text-slate-700" }
@@ -914,7 +916,7 @@ export default function ComposePage() {
                                 </button>
 
                                 <span className="text-[10px] text-muted">
-                                  Kéo thả hoặc bấm chọn (.png, .jpg, .pdf, .xlsx - max 25MB)
+                                  Kéo thả hoặc bấm chọn (.png, .jpg, .pdf, .xlsx - max 10MB)
                                 </span>
                               </div>
                             )}
@@ -971,20 +973,20 @@ export default function ComposePage() {
                           type="number"
                           min="0"
                           max={crit.maxScore}
-                          step="1"
+                          step="any"
                           onKeyDown={(e) => {
-                            if (["e", "E", "+", "-", ".", ","].includes(e.key)) {
+                            if (["e", "E", "+", "-"].includes(e.key)) {
                               e.preventDefault()
                             }
                           }}
                           disabled={isReadOnly}
                           value={currentScore}
                           onChange={(e) => {
-                            const val = e.target.value
+                            const val = e.target.value.replace(",", ".")
                             if (val === "") {
                               setScore(crit.fieldCode, "")
                             } else {
-                              const parsed = parseInt(val, 10)
+                              const parsed = parseFloat(val)
                               setScore(crit.fieldCode, isNaN(parsed) ? "" : parsed)
                             }
                           }}
@@ -1108,6 +1110,37 @@ export default function ComposePage() {
               <Send className="size-4" />
               Đẩy duyệt
             </Button>
+          )}
+
+          {/* Menu ba chấm -> Hủy phiếu nháp (DIS-STU05-01) */}
+          {!isReadOnly && (status === "DRAFT" || status === "REJECTED") && (
+            <div className="relative">
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                aria-label="Thao tác khác"
+                title="Thao tác khác"
+                className="px-2.5"
+              >
+                <MoreVertical className="size-4" />
+              </Button>
+              {moreMenuOpen && (
+                <div className="absolute right-0 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false)
+                      setCancelDraftModalOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                  >
+                    <Trash2 className="size-4" />
+                    <span>Hủy phiếu nháp</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Nhãn khi ở chế độ chỉ xem */}
@@ -1286,6 +1319,46 @@ export default function ComposePage() {
           navigate("/student/signature")
         }}
       />
+
+      {/* MODAL XÁC NHẬN HỦY PHIẾU NHÁP (UC-STU-05 1b) */}
+      <Modal
+        open={cancelDraftModalOpen}
+        title="Xác nhận hủy phiếu nháp"
+        onClose={() => setCancelDraftModalOpen(false)}
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" onClick={() => setCancelDraftModalOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              variant="danger"
+              loading={saving}
+              onClick={async () => {
+                try {
+                  await cancelDraft()
+                  setCancelDraftModalOpen(false)
+                  toast.success("Đã hủy phiếu nháp và xóa minh chứng thành công.")
+                  navigate("/student/dashboard")
+                } catch (err) {
+                  toast.error(err.message || "Không thể hủy phiếu nháp")
+                }
+              }}
+            >
+              <Trash2 className="size-4" />
+              Xác nhận hủy
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-2 py-2 text-sm text-slate-600">
+          <p className="font-semibold text-rose-700">
+            Hành động này không thể khôi phục!
+          </p>
+          <p>
+            Toàn bộ điểm tự chấm và các tệp minh chứng đã đính kèm trong phiếu nháp này sẽ bị xóa vĩnh viễn khỏi hệ thống.
+          </p>
+        </div>
+      </Modal>
 
       {/* 6. MODAL 4: LIGHTBOX XEM LỚN MINH CHỨNG */}
       <EvidenceViewer proof={previewProof} onClose={() => setPreviewProof(null)} />

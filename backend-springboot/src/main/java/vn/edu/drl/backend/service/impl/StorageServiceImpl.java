@@ -28,13 +28,13 @@ public class StorageServiceImpl implements StorageService {
     @Value("${minio.buckets.signatures}")
     private String signaturesBucket;
     
-    @Value("${minio.buckets.signed-pdfs}")
+    @Value("${minio.buckets.signedPdfs:${minio.buckets.signed-pdfs:signed-pdfs}}")
     private String signedPdfsBucket;
 
     public StorageServiceImpl(
             @Value("${minio.endpoint}") String endpoint,
-            @Value("${minio.access-key}") String accessKey,
-            @Value("${minio.secret-key}") String secretKey) {
+            @Value("${minio.accessKey:${minio.access-key:minioadmin}}") String accessKey,
+            @Value("${minio.secretKey:${minio.secret-key:minioadmin}}") String secretKey) {
         this.minioClient = MinioClient.builder()
                 .endpoint(endpoint)
                 .credentials(accessKey, secretKey)

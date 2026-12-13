@@ -25,7 +25,11 @@ import vn.edu.drl.backend.dto.response.DeanBatchResponse;
 
 public interface WorkflowService {
     Page<WorkflowQueueItemResponse> getPendingQueue(Long userId, Pageable pageable);
+    default Page<WorkflowQueueItemResponse> getPendingQueue(Long userId, Pageable pageable, String tab) {
+        return getPendingQueue(userId, pageable);
+    }
     WorkflowDetailResponse getFormDetail(Long userId, Long formId);
+    default void saveClassReviewDraft(Long userId, Long formId, ClassApproveRequest request) {}
     void classApprove(Long userId, Long formId, ClassApproveRequest request, String ipAddress);
     void rejectForm(Long userId, Long formId, RejectRequest request);
     DeanApproveBatchResponse deanApproveBatch(Long userId, DeanApproveBatchRequest request, String ipAddress);

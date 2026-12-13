@@ -168,6 +168,7 @@ public class AuthServiceImpl implements AuthService {
             .fullName(user.getFullName())
             .email(user.getEmail())
             .role(user.getRole().name())
+            .positionTitle(user.getPositionTitle())
             .dob(user.getDob())
             .facultyName(effectiveFaculty)
             .departmentName(effectiveDepartment)

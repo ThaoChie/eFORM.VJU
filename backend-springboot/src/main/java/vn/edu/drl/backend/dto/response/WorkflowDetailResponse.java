@@ -18,6 +18,7 @@ public class WorkflowDetailResponse {
     private String departmentName;
     private String academicCohort;
     private String semesterName;
+    private Long semesterId;
     private String ranking;
     private String studentSignature;
     private String classSignature;
@@ -28,10 +29,11 @@ public class WorkflowDetailResponse {
     private BigDecimal studentTotal;
     private BigDecimal classTotal;
     private BigDecimal finalTotal;
+    private Boolean hasDraftReview;
+    private String classComment;
     private String templateLayoutJson;
     private List<WorkflowDetailItem> details;
-    
-    // We should also include audit logs here or in a separate API, but the task says "lịch sử audit_logs, chữ ký", let's leave it for now or add them later.
+    private List<EditorFormResponse.AuditLogItem> auditLogs;
 
     @Data
     public static class WorkflowDetailItem {

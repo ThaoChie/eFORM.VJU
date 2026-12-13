@@ -37,7 +37,22 @@ public class EditorFormResponse {
     private Boolean isReadOnly;
     private String readOnlyReason;
     private java.time.LocalDate studentDeadline;
+    private Instant studentSignedAt;
+    private Instant classSignedAt;
+    private Instant deanSignedAt;
     private List<EditorFormDetailResponse> details;
+    private List<AuditLogItem> auditLogs;
+
+    @Data
+    public static class AuditLogItem {
+        private String action;
+        private String actorName;
+        private String actorRole;
+        private String fromStatus;
+        private String toStatus;
+        private String note;
+        private Instant createdAt;
+    }
 
     @Data
     public static class EditorFormDetailResponse {

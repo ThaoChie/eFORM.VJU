@@ -332,20 +332,4 @@ export const submissionService = {
     const res = await client.delete("/editor/cancel-draft", { params: { semesterId } })
     return unwrap(res)
   },
-
-  // Các phương thức legacy hỗ trợ list/save
-  async list(page = 1) {
-    const servicePage = page - 1
-    return (
-      await client.get(API_PATHS.SUBMISSIONS, {
-        mockData: { items: [], page: servicePage },
-      })
-    ).data
-  },
-
-  async save(payload) {
-    return (
-      await client.post(API_PATHS.SUBMISSIONS, payload, { mockData: payload })
-    ).data
-  },
 }

@@ -18,9 +18,10 @@ public class NotificationController {
     @GetMapping
     public ApiResponse<Map<String, Object>> getNotifications(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "false") boolean unreadOnly) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.success(notificationService.getNotifications(userId, PageRequest.of(page, size)));
+        return ApiResponse.success(notificationService.getNotifications(userId, PageRequest.of(page, size), unreadOnly));
     }
 
     @PatchMapping("/{id}/read")

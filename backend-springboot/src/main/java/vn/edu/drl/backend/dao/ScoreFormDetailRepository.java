@@ -14,4 +14,7 @@ public interface ScoreFormDetailRepository extends JpaRepository<ScoreFormDetail
     List<ScoreFormDetail> findByScoreFormIdWithCriteria(@Param("scoreFormId") Long scoreFormId);
 
     void deleteByScoreFormId(Long scoreFormId);
+
+    @Query("SELECT d FROM ScoreFormDetail d JOIN FETCH d.scoreForm sf JOIN FETCH sf.student s LEFT JOIN FETCH s.classEntity LEFT JOIN FETCH s.department WHERE d.proofUrl LIKE CONCAT('%', :filename, '%')")
+    List<ScoreFormDetail> findByProofFilename(@Param("filename") String filename);
 }

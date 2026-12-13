@@ -151,6 +151,16 @@ class DashboardServiceImplTest {
         assertEquals(5, res.getTotalStudents());
         assertEquals(1, res.getCompletedCount());
         assertEquals(6, res.getRankingDistribution().size());
+        // BUS-CLS01-02: Average only on forms with classTotal/finalTotal (70 and 55 -> avg 62.5)
+        assertEquals(62.5, res.getAverageScore());
+
+        // Missing classEntity must throw AccessDeniedException (403 FORBIDDEN_SCOPE)
+        User unassignedLeader = new User();
+        unassignedLeader.setId(99L);
+        unassignedLeader.setRole(Role.CLASS_LEADER);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(unassignedLeader));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.getClassLeaderDashboard(99L));
     }
 
     @Test
@@ -193,7 +203,8 @@ class DashboardServiceImplTest {
         n.setCreatedAt(Instant.now());
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(student));
-        when(scoreFormRepository.countByStatusAndStudentClassEntityId(ScoreFormStatus.SUBMITTED, 10L)).thenReturn(2L);
+        when(scoreFormRepository.findByStudentClassEntityIdAndStatus(10L, ScoreFormStatus.SUBMITTED))
+                .thenReturn(List.of(sf));
         when(evaluationPeriodRepository.findFirstByStatusOrderByCreatedAtDesc(EvaluationPeriodStatus.DANG_MO))
                 .thenReturn(Optional.of(active));
         when(scoreFormRepository.findByStudentIdAndSemesterId(1L, 1L)).thenReturn(Optional.of(sf));

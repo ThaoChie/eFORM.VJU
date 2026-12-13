@@ -11,6 +11,7 @@ public class AuthUserResponse {
     private String fullName;
     private String email;
     private String role;
+    private String positionTitle;
     private java.time.LocalDate dob;
     private String facultyName;
     private String departmentName;

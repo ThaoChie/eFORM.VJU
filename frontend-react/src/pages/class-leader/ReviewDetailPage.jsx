@@ -1,8 +1,9 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FileText, Paperclip, AlertCircle, ShieldAlert, Download, FileSpreadsheet, Check, Printer } from "lucide-react"
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FileText, Paperclip, AlertCircle, AlertTriangle, ShieldAlert, Save } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { toast } from "react-hot-toast"
 import { rankScore } from "../../common/constants/index.js"
+import { useAuthStore } from "../../stores/useAuthStore"
 import { useReviewStore } from "../../stores/useReviewStore"
 import { reviewService } from "../../services/review-service"
 import { OFFICIAL_DRL_2026_BLOCKS } from "../../services/submission-service"
@@ -36,7 +37,12 @@ export default function ReviewDetailPage() {
   const [rejectModalOpen, setRejectModalOpen] = useState(false)
   const [activeTab, setActiveTab] = useState("proofs") // 'proofs' | 'pdf'
   const [submitting, setSubmitting] = useState(false)
+  const [savingDraft, setSavingDraft] = useState(false)
+  const [isDirty, setIsDirty] = useState(false)
+  const [pendingNavPath, setPendingNavPath] = useState(null)
   const [previewProof, setPreviewProof] = useState(null)
+
+  const authUser = useAuthStore((s) => s.user)
 
   const handleViewProof = (p) => {
     if (!p) return
@@ -50,12 +56,13 @@ export default function ReviewDetailPage() {
 
   // Current logged in user
   const currentUser = useMemo(() => {
+    if (authUser) return authUser
     try {
       return JSON.parse(localStorage.getItem("user") || "{}")
     } catch {
       return {}
     }
-  }, [])
+  }, [authUser])
 
   // Class leader signature
   const classLeaderSig = useMemo(() => {
@@ -105,6 +112,7 @@ export default function ReviewDetailPage() {
         }
         setScores(initialScores)
         setNotes(initialNotes)
+        setIsDirty(false)
       } catch (err) {
         console.error("Lỗi khi tải chi tiết phiếu:", err)
         toast.error(err.message || "Không thể tải chi tiết phiếu đánh giá")
@@ -208,6 +216,66 @@ export default function ReviewDetailPage() {
     return list
   }, [criteriaList])
 
+  // Count proofs per criteriaCode for DIS-CLS03-02 warning
+  const proofCountByCode = useMemo(() => {
+    const map = {}
+    allProofs.forEach((p) => {
+      if (p.criteriaCode) {
+        map[p.criteriaCode] = (map[p.criteriaCode] || 0) + 1
+      }
+    })
+    return map
+  }, [allProofs])
+
+  // Prev/Next form navigation in queue (UC-CLS-03 2a)
+  const currentQueueIdx = useMemo(
+    () => items.findIndex((it) => String(it.id) === String(id)),
+    [items, id]
+  )
+  const prevFormId = currentQueueIdx > 0 ? items[currentQueueIdx - 1]?.id : null
+  const nextFormId =
+    currentQueueIdx >= 0 && currentQueueIdx < items.length - 1
+      ? items[currentQueueIdx + 1]?.id
+      : null
+
+  const requestNavigate = (path) => {
+    if (isDirty && detail?.status === "SUBMITTED") {
+      setPendingNavPath(path)
+    } else {
+      navigate(path)
+    }
+  }
+
+  const buildPayloadDetails = () =>
+    criteriaList.map((c) => {
+      const key = c.criteriaCode || String(c.criteriaId)
+      return {
+        criteriaId: c.criteriaId,
+        criteriaCode: c.criteriaCode,
+        classScore: Number(scores[key] || 0),
+        note: notes[key] || null,
+      }
+    })
+
+  // Save draft review keeping SUBMITTED status (UC-CLS-03 7a)
+  const handleSaveClassDraft = async () => {
+    if (isSelfForm || detail?.status !== "SUBMITTED") return
+    if (total > 100) {
+      toast.error("Tổng điểm đánh giá cấp lớp không được vượt quá 100 điểm.")
+      return
+    }
+    setSavingDraft(true)
+    try {
+      await reviewService.saveClassDraft(id, { details: buildPayloadDetails() })
+      setIsDirty(false)
+      toast.success("Đã lưu nháp chấm điểm cấp lớp.")
+    } catch (err) {
+      toast.error(err.message || "Lỗi khi lưu nháp chấm điểm")
+    } finally {
+      setSavingDraft(false)
+    }
+  }
+
   // Total class score calculation
   const total = useMemo(() => {
     return Object.values(scores).reduce((sum, v) => sum + Number(v || 0), 0)
@@ -259,18 +327,8 @@ export default function ReviewDetailPage() {
     const finalSig = sigImage || classLeaderSig || "CLASS_LEADER_SIGNED"
     setSubmitting(true)
     try {
-      const payloadDetails = criteriaList.map((c) => {
-        const key = c.criteriaCode || String(c.criteriaId)
-        return {
-          criteriaId: c.criteriaId,
-          criteriaCode: c.criteriaCode,
-          classScore: Number(scores[key] || 0),
-          note: notes[key] || null,
-        }
-      })
-
       await reviewService.classApprove(id, {
-        details: payloadDetails,
+        details: buildPayloadDetails(),
         signatureBase64: finalSig,
         note: comment || "Cấp lớp đã thẩm định và xác nhận điểm rèn luyện",
       })
@@ -341,7 +399,7 @@ export default function ReviewDetailPage() {
       {/* HEADER / NAVIGATION (RESPONSIVE FLEX-COL TO SM:FLEX-ROW) */}
       <div className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => navigate("/class-leader/review")}>
+          <Button variant="secondary" onClick={() => requestNavigate("/class-leader/review")}>
             <ArrowLeft className="size-4 mr-1" />
             Quay lại
           </Button>
@@ -356,10 +414,30 @@ export default function ReviewDetailPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
-            Học kỳ: 2026-2027 (HK1)
+            {detail.semesterName || "Học kỳ đánh giá"}
           </span>
+          {(prevFormId || nextFormId) && (
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                disabled={!prevFormId}
+                onClick={() => prevFormId && requestNavigate(`/class-leader/review/${prevFormId}`)}
+              >
+                <ChevronLeft className="size-4" />
+                Phiếu trước
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!nextFormId}
+                onClick={() => nextFormId && requestNavigate(`/class-leader/review/${nextFormId}`)}
+              >
+                Phiếu sau
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -414,10 +492,26 @@ export default function ReviewDetailPage() {
                           <span className="font-semibold text-slate-500">Tối đa {max}đ</span>
                           {c.requiresProof && (
                             <span className="text-brand font-medium text-[11px] flex items-center gap-1">
-                              <Paperclip className="size-3" /> Cần MC
+                              <Paperclip className="size-3" /> Cần MC ({proofCountByCode[c.criteriaCode] || 0})
+                            </span>
+                          )}
+                          {c.requiresProof && (proofCountByCode[c.criteriaCode] || 0) === 0 && stScore > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                              <AlertTriangle className="size-3" /> Thiếu minh chứng
                             </span>
                           )}
                         </div>
+                        <input
+                          type="text"
+                          disabled={isSelfForm || detail.status !== "SUBMITTED"}
+                          value={notes[key] || ""}
+                          onChange={(e) => {
+                            setNotes({ ...notes, [key]: e.target.value })
+                            setIsDirty(true)
+                          }}
+                          placeholder="Ghi chú riêng cho tiêu chí này (tùy chọn)..."
+                          className="mt-1.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 placeholder-slate-400 focus:border-brand focus:outline-none disabled:bg-slate-50"
+                        />
                       </div>
                     </div>
                   </div>
@@ -431,10 +525,10 @@ export default function ReviewDetailPage() {
                   <div className="flex justify-center">
                     <Input
                       type="number"
-                      step="1"
-                      disabled={isSelfForm}
+                      step="any"
+                      disabled={isSelfForm || detail.status !== "SUBMITTED"}
                       onKeyDown={(e) => {
-                        if (["e", "E", "+", "-", ".", ","].includes(e.key)) {
+                        if (["e", "E", "+", "-"].includes(e.key)) {
                           e.preventDefault()
                         }
                       }}
@@ -442,14 +536,15 @@ export default function ReviewDetailPage() {
                       max={max}
                       value={clScore}
                       onChange={(e) => {
-                        const raw = e.target.value
+                        const raw = e.target.value.replace(",", ".")
+                        setIsDirty(true)
                         if (raw === "") {
                           setScores({
                             ...scores,
                             [key]: "",
                           })
                         } else {
-                          const parsed = parseInt(raw, 10)
+                          const parsed = parseFloat(raw)
                           const val = isNaN(parsed) ? "" : Math.min(max, Math.max(0, parsed))
                           setScores({
                             ...scores,
@@ -611,11 +706,21 @@ export default function ReviewDetailPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              onClick={handleSaveClassDraft}
+              loading={savingDraft}
+              disabled={submitting || isSelfForm || detail.status !== "SUBMITTED"}
+              className="flex-1 sm:flex-none"
+            >
+              <Save className="size-4" />
+              Lưu nháp chấm
+            </Button>
             <Button
               variant="danger"
               onClick={() => setRejectModalOpen(true)}
-              disabled={submitting || isSelfForm}
+              disabled={submitting || isSelfForm || detail.status !== "SUBMITTED"}
               className="flex-1 sm:flex-none"
               title={isSelfForm ? "Không thể tự xử lý phiếu của chính mình (BUS-CLS02-04)" : ""}
             >
@@ -625,7 +730,7 @@ export default function ReviewDetailPage() {
               variant="primary"
               onClick={handleOpenSignModal}
               loading={submitting}
-              disabled={isSelfForm}
+              disabled={isSelfForm || detail.status !== "SUBMITTED"}
               className="flex-1 sm:flex-none bg-brand text-white"
               title={isSelfForm ? "Không thể tự xử lý phiếu của chính mình (BUS-CLS02-04)" : ""}
             >
@@ -657,7 +762,7 @@ export default function ReviewDetailPage() {
           studentName: detail.studentName,
           studentCode: detail.studentCode,
           studentClass: detail.className,
-          semesterName: "Học kỳ 1 (2026-2027)",
+          semesterName: detail.semesterName || "Học kỳ đánh giá",
           proofCount: allProofs.length,
           totalScore: total,
           rank: rankScore(total),
@@ -700,6 +805,46 @@ export default function ReviewDetailPage() {
             rows={4}
           />
         </div>
+      </Modal>
+
+      {/* MODAL XÁC NHẬN THOÁT KHI CHƯA LƯU (UC-CLS-03 2a) */}
+      <Modal
+        open={Boolean(pendingNavPath)}
+        title="Bạn có thay đổi chấm điểm chưa lưu"
+        onClose={() => setPendingNavPath(null)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPendingNavPath(null)}>
+              Ở lại
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const target = pendingNavPath
+                setPendingNavPath(null)
+                navigate(target)
+              }}
+            >
+              Rời khỏi không lưu
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingDraft}
+              onClick={async () => {
+                const target = pendingNavPath
+                await handleSaveClassDraft()
+                setPendingNavPath(null)
+                navigate(target)
+              }}
+            >
+              Lưu nháp rồi đi
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          Các điểm lớp chấm hoặc ghi chú tiêu chí bạn vừa thay đổi chưa được lưu. Bạn có muốn lưu nháp trước khi chuyển trang không?
+        </p>
       </Modal>
 
       {/* MODAL LIGHTBOX XEM TÀI LIỆU MINH CHỨNG */}

@@ -241,5 +241,18 @@ class EditorServiceImplTest {
         criteria.setRequiresProof(true);
         detail.setProofUrl(null);
         assertThrows(RuntimeException.class, () -> service.submitAndSign(1L, submitReq, "127.0.0.1"));
+
+        // Proof access security: block path traversal & other student's proof
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.getProofBytes(1L, "../secret.txt"));
+
+        detail.setProofUrl("/api/v1/editor/proofs/stored.png");
+        User outsider = new User();
+        outsider.setId(999L);
+        outsider.setRole(Role.STUDENT);
+        when(userRepository.findById(999L)).thenReturn(Optional.of(outsider));
+        when(scoreFormDetailRepository.findByProofFilename("stored.png")).thenReturn(List.of(detail));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> service.getProofBytes(999L, "stored.png"));
     }
 }

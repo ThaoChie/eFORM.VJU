@@ -501,4 +501,22 @@ export const useSubmissionStore = create((set, get) => ({
   },
 
   registerSignature: () => set({ hasSignature: true }),
+
+  cancelDraft: async () => {
+    const { semester } = get()
+    if (!semester?.id) return
+    set({ saving: true })
+    try {
+      await submissionService.cancelDraft(semester.id)
+      try {
+        const key = getDraftStorageKey(semester.id)
+        if (key) localStorage.removeItem(key)
+      } catch {}
+      set({ ...initialSubmissionState })
+      return true
+    } catch (err) {
+      set({ saving: false })
+      throw err
+    }
+  },
 }))

@@ -45,18 +45,83 @@ public class WorkflowServiceImpl implements WorkflowService {
     private final ClassRepository classRepository;
     private final vn.edu.drl.backend.service.interfaces.EmailService emailService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AuditLogRepository auditLogRepository;
+
+    private boolean isDeputyPosition(User u) {
+        return u != null && u.getPositionTitle() != null && u.getPositionTitle().toLowerCase().contains("lớp phó");
+    }
+
+    private boolean isHeadLeaderPosition(User u) {
+        return u != null && u.getRole() == Role.CLASS_LEADER
+                && u.getPositionTitle() != null && u.getPositionTitle().toLowerCase().contains("lớp trưởng");
+    }
+
+    private void assertCanAccessFormScope(User reviewer, ScoreForm form, boolean requireClassReviewEligibility) {
+        if (reviewer == null || form == null) {
+            throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Không đủ quyền truy cập");
+        }
+        if (reviewer.getRole() == Role.ADMIN) {
+            return;
+        }
+        User owner = form.getStudent();
+        if (reviewer.getRole() == Role.CLASS_LEADER) {
+            Long reviewerClassId = reviewer.getClassEntity() != null ? reviewer.getClassEntity().getId() : null;
+            Long ownerClassId = (owner != null && owner.getClassEntity() != null) ? owner.getClassEntity().getId() : null;
+            if (reviewerClassId == null || !reviewerClassId.equals(ownerClassId)) {
+                throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Bạn không có quyền truy cập phiếu của lớp khác");
+            }
+            if (requireClassReviewEligibility) {
+                if (owner != null && owner.getId() != null && owner.getId().equals(reviewer.getId())) {
+                    throw new vn.edu.drl.backend.exception.BusinessException("ERR-028: Bạn không được duyệt phiếu của chính mình.");
+                }
+                if (isHeadLeaderPosition(owner) && !isDeputyPosition(reviewer)) {
+                    throw new vn.edu.drl.backend.exception.BusinessException("BUS-CLS02-02: Phiếu của Lớp trưởng chỉ do Lớp phó thẩm định và phê duyệt.");
+                }
+            }
+            return;
+        }
+        if (reviewer.getRole() == Role.DEAN) {
+            Long reviewerDeptId = reviewer.getDepartment() != null ? reviewer.getDepartment().getId() : null;
+            Long ownerDeptId = (owner != null && owner.getDepartment() != null) ? owner.getDepartment().getId() : null;
+            if (reviewerDeptId == null || !reviewerDeptId.equals(ownerDeptId)) {
+                throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Bạn không có quyền truy cập phiếu của khoa khác");
+            }
+            return;
+        }
+        throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Không đủ quyền truy cập");
+    }
+
     @Transactional(readOnly = true)
     public Page<WorkflowQueueItemResponse> getPendingQueue(Long userId, Pageable pageable) {
+        return getPendingQueue(userId, pageable, "PENDING");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<WorkflowQueueItemResponse> getPendingQueue(Long userId, Pageable pageable, String tab) {
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
         Page<ScoreForm> forms;
 
         if (user.getRole() == Role.CLASS_LEADER) {
             Long classId = user.getClassEntity() != null ? user.getClassEntity().getId() : null;
-            if (classId != null) {
+            if (classId == null) {
+                throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Tài khoản cán bộ lớp chưa được gán lớp quản lý");
+            }
+            if ("PROCESSED".equalsIgnoreCase(tab)) {
+                forms = scoreFormRepository.findProcessedQueueForClassReviewer(
+                        List.of(ScoreFormStatus.CLASS_APPROVED, ScoreFormStatus.DEAN_APPROVED, ScoreFormStatus.REJECTED),
+                        classId, userId, pageable);
+            } else {
                 // BUS-CLS02-04: Prevent conflict of interest - reviewer's own form must NEVER appear in their queue
                 forms = scoreFormRepository.findPendingQueueForClassReviewer(ScoreFormStatus.SUBMITTED, classId, userId, pageable);
-            } else {
-                forms = scoreFormRepository.findPendingQueueExcludingStudent(ScoreFormStatus.SUBMITTED, userId, pageable);
+                boolean reviewerIsDeputy = isDeputyPosition(user);
+                if (!reviewerIsDeputy) {
+                    List<ScoreForm> filtered = forms.getContent().stream()
+                            .filter(f -> !isHeadLeaderPosition(f.getStudent()))
+                            .collect(Collectors.toList());
+                    forms = new org.springframework.data.domain.PageImpl<>(filtered, pageable, filtered.size());
+                }
             }
         } else if (user.getRole() == Role.DEAN) {
             Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
@@ -83,11 +148,22 @@ public class WorkflowServiceImpl implements WorkflowService {
             dto.setStudentId(f.getStudent() != null ? f.getStudent().getId() : null);
             dto.setStudentCode(f.getStudent() != null ? f.getStudent().getUserCode() : "");
             dto.setStudentName(f.getStudent() != null ? f.getStudent().getFullName() : "Sinh viên");
+            dto.setStudentPositionTitle(f.getStudent() != null ? f.getStudent().getPositionTitle() : null);
             dto.setClassName(f.getStudent() != null && f.getStudent().getClassEntity() != null ? f.getStudent().getClassEntity().getClassName() : "");
             dto.setStatus(f.getStatus());
             dto.setStudentTotal(f.getStudentTotal());
             dto.setClassTotal(f.getClassTotal());
+            dto.setHasDraftReview(f.getStatus() == ScoreFormStatus.SUBMITTED && f.getClassTotal() != null);
             dto.setSubmittedAt(f.getUpdatedAt() != null ? f.getUpdatedAt() : f.getCreatedAt());
+            if ("PROCESSED".equalsIgnoreCase(tab) && auditLogRepository != null) {
+                auditLogRepository.findByScoreFormIdOrderByCreatedAtDesc(f.getId()).stream()
+                        .filter(a -> "CLASS_APPROVE".equalsIgnoreCase(a.getAction()) || "REJECT".equalsIgnoreCase(a.getAction()))
+                        .findFirst()
+                        .ifPresent(a -> {
+                            dto.setProcessedBy(a.getUser() != null ? a.getUser().getFullName() : "Cán bộ lớp");
+                            dto.setProcessedAt(a.getCreatedAt());
+                        });
+            }
             return dto;
         });
     }
@@ -97,15 +173,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         User user = userRepository.findById(userId).orElseThrow();
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
 
-        if (user.getRole() == Role.CLASS_LEADER) {
-            if (form.getStudent() != null && form.getStudent().getClassEntity() != null && user.getClassEntity() != null) {
-                // If distinct classes, allow access if leader's class has no specific forms
-            }
-        } else if (user.getRole() == Role.DEAN) {
-            if (form.getStudent() != null && form.getStudent().getDepartment() != null && user.getDepartment() != null) {
-                // Dean check
-            }
-        }
+        assertCanAccessFormScope(user, form, false);
 
         User st = form.getStudent();
         vn.edu.drl.backend.model.ClassEntity c = (st != null) ? st.getClassEntity() : null;
@@ -131,6 +199,8 @@ public class WorkflowServiceImpl implements WorkflowService {
         res.setDepartmentName(deptName);
         res.setAcademicCohort(cohort);
         res.setSemesterName(form.getSemester() != null ? form.getSemester().getSemesterName() : "Học kỳ 1, năm học 2026-2027");
+        res.setSemesterId(form.getSemester() != null ? form.getSemester().getId() : null);
+        res.setHasDraftReview(form.getStatus() == ScoreFormStatus.SUBMITTED && form.getClassTotal() != null);
         res.setRanking(form.getRanking());
         res.setStatus(form.getStatus());
         res.setStudentTotal(form.getStudentTotal());
@@ -241,10 +311,87 @@ public class WorkflowServiceImpl implements WorkflowService {
                 item.setClassScore(d.getClassScore());
                 item.setProofUrl(d.getProofUrl());
                 item.setStudentNote(d.getNote());
+                item.setClassNote(d.getNote());
                 return item;
             }).collect(Collectors.toList()));
 
+        if (auditLogRepository != null) {
+            List<AuditLog> logs = auditLogRepository.findByScoreFormIdOrderByCreatedAtDesc(form.getId());
+            res.setAuditLogs(logs.stream().map(a -> {
+                vn.edu.drl.backend.dto.response.EditorFormResponse.AuditLogItem item =
+                        new vn.edu.drl.backend.dto.response.EditorFormResponse.AuditLogItem();
+                item.setAction(a.getAction());
+                item.setActorName(a.getUser() != null ? a.getUser().getFullName() : "Hệ thống");
+                item.setActorRole(a.getUser() != null && a.getUser().getRole() != null ? a.getUser().getRole().name() : null);
+                item.setFromStatus(a.getFromStatus());
+                item.setToStatus(a.getToStatus());
+                item.setNote(a.getNote());
+                item.setCreatedAt(a.getCreatedAt());
+                return item;
+            }).collect(Collectors.toList()));
+        }
+
         return res;
+    }
+
+    @Override
+    @Transactional
+    public void saveClassReviewDraft(Long userId, Long formId, ClassApproveRequest request) {
+        if (userId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập"));
+        if (user.getRole() != Role.CLASS_LEADER && user.getRole() != Role.ADMIN) {
+            throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập. Yêu cầu vai trò Cán bộ lớp.");
+        }
+        ScoreForm form = scoreFormRepository.findById(formId).orElseThrow();
+        assertCanAccessFormScope(user, form, true);
+        if (Boolean.TRUE.equals(form.getIsLocked())) throw new RuntimeException("409 FORM_LOCKED");
+        if (form.getStatus() != ScoreFormStatus.SUBMITTED) throw new RuntimeException("409 CONCURRENT_UPDATE: Phiếu đã được xử lý trước đó.");
+
+        List<ScoreFormDetail> details = applyClassDetailUpdates(formId, request);
+        String layoutJson = form.getFormVersion() != null ? form.getFormVersion().getTemplateLayoutJson() : null;
+        BigDecimal classTotal = ScoreCalculationUtils.calculateClampedTotal(layoutJson, details, true);
+        if (classTotal.compareTo(new BigDecimal("100")) > 0) throw new RuntimeException("ERR-025: Tổng điểm lớp vượt quá 100");
+        form.setClassTotal(classTotal);
+        scoreFormRepository.save(form);
+    }
+
+    private List<ScoreFormDetail> applyClassDetailUpdates(Long formId, ClassApproveRequest request) {
+        List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormId(formId);
+        Map<Long, ScoreFormDetail> detailMap = details.stream()
+                .filter(d -> d.getCriteria() != null && d.getCriteria().getId() != null)
+                .collect(Collectors.toMap(d -> d.getCriteria().getId(), Function.identity(), (a, b) -> a));
+        Map<String, ScoreFormDetail> codeMap = details.stream()
+                .filter(d -> d.getCriteria() != null && d.getCriteria().getCriteriaCode() != null)
+                .collect(Collectors.toMap(d -> d.getCriteria().getCriteriaCode(), Function.identity(), (a, b) -> a));
+
+        if (request != null && request.getDetails() != null) {
+            for (ClassApproveRequest.DraftDetail d : request.getDetails()) {
+                ScoreFormDetail dbDetail = null;
+                if (d.getCriteriaId() != null) {
+                    dbDetail = detailMap.get(d.getCriteriaId());
+                }
+                if (dbDetail == null && d.getCriteriaCode() != null) {
+                    dbDetail = codeMap.get(d.getCriteriaCode());
+                }
+                if (dbDetail != null) {
+                    if (d.getClassScore() != null) {
+                        BigDecimal maxAllowed = dbDetail.getCriteria() != null ? dbDetail.getCriteria().getMaxScore() : new BigDecimal("100");
+                        if (d.getClassScore().compareTo(BigDecimal.ZERO) < 0 || d.getClassScore().compareTo(maxAllowed) > 0) {
+                            throw new RuntimeException("ERR-025: Điểm lớp chấm không được vượt quá " + maxAllowed);
+                        }
+                        dbDetail.setClassScore(d.getClassScore());
+                    }
+                    if (d.getNote() != null) {
+                        dbDetail.setNote(d.getNote());
+                    }
+                    scoreFormDetailRepository.save(dbDetail);
+                }
+            }
+        }
+        return details;
     }
 
     @Transactional
@@ -257,58 +404,27 @@ public class WorkflowServiceImpl implements WorkflowService {
             throw new org.springframework.security.access.AccessDeniedException("Không đủ quyền truy cập. Yêu cầu vai trò Cán bộ lớp.");
         }
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow();
-        if (user.getRole() != Role.ADMIN && form.getStudent() != null && form.getStudent().getId().equals(userId)) {
-            throw new vn.edu.drl.backend.exception.BusinessException("BUS-CLS02-04: Cán bộ lớp không thể tự thẩm định hoặc phê duyệt phiếu của chính mình");
+        assertCanAccessFormScope(user, form, true);
+        if (Boolean.TRUE.equals(form.getIsLocked())) throw new RuntimeException("409 FORM_LOCKED");
+        if (form.getStatus() != ScoreFormStatus.SUBMITTED) {
+            throw new RuntimeException("409 CONCURRENT_UPDATE: Phiếu đã được xử lý trước đó.");
         }
-        if (form.getIsLocked()) throw new RuntimeException("409 FORM_LOCKED");
-        if (form.getStatus() != ScoreFormStatus.SUBMITTED) throw new RuntimeException("422 INVALID_TRANSITION");
 
-        List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormId(formId);
-        Map<Long, ScoreFormDetail> detailMap = details.stream()
-                .filter(d -> d.getCriteria() != null && d.getCriteria().getId() != null)
-                .collect(Collectors.toMap(d -> d.getCriteria().getId(), Function.identity(), (a, b) -> a));
-        Map<String, ScoreFormDetail> codeMap = details.stream()
-                .filter(d -> d.getCriteria() != null && d.getCriteria().getCriteriaCode() != null)
-                .collect(Collectors.toMap(d -> d.getCriteria().getCriteriaCode(), Function.identity(), (a, b) -> a));
-
-        if (request.getDetails() != null) {
-            for (ClassApproveRequest.DraftDetail d : request.getDetails()) {
-                ScoreFormDetail dbDetail = null;
-                if (d.getCriteriaId() != null) {
-                    dbDetail = detailMap.get(d.getCriteriaId());
-                }
-                if (dbDetail == null && d.getCriteriaCode() != null) {
-                    dbDetail = codeMap.get(d.getCriteriaCode());
-                }
-                if (dbDetail != null && d.getClassScore() != null) {
-                    BigDecimal maxAllowed = dbDetail.getCriteria() != null ? dbDetail.getCriteria().getMaxScore() : new BigDecimal("100");
-                    if (d.getClassScore().compareTo(BigDecimal.ZERO) < 0 || d.getClassScore().compareTo(maxAllowed) > 0) {
-                        throw new RuntimeException("Score out of bounds");
-                    }
-                    dbDetail.setClassScore(d.getClassScore());
-                    if (d.getNote() != null) {
-                        dbDetail.setNote(d.getNote());
-                    }
-                    scoreFormDetailRepository.save(dbDetail);
-                }
+        if (user.getRole() != Role.ADMIN) {
+            String comment = request != null && request.getNote() != null ? request.getNote().trim() : "";
+            if (comment.length() < 10 || comment.length() > 1000) {
+                throw new vn.edu.drl.backend.exception.BusinessException("ERR-026: Vui lòng nhập nhận xét đánh giá từ 10 đến 1.000 ký tự.");
             }
         }
-        
-        BigDecimal classTotal = BigDecimal.ZERO;
-        for (ScoreFormDetail d : details) {
-            BigDecimal score = d.getClassScore() != null ? d.getClassScore() : (d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO);
-            classTotal = classTotal.add(score);
-        }
+
+        List<ScoreFormDetail> details = applyClassDetailUpdates(formId, request);
+        String layoutJson = form.getFormVersion() != null ? form.getFormVersion().getTemplateLayoutJson() : null;
+        BigDecimal classTotal = ScoreCalculationUtils.calculateClampedTotal(layoutJson, details, true);
         
         if (classTotal.compareTo(new BigDecimal("100")) > 0) throw new RuntimeException("Total exceeded 100");
 
-        form.setClassTotal(classTotal);
-        String oldStatus = form.getStatus().name();
-        form.setStatus(ScoreFormStatus.CLASS_APPROVED);
-        scoreFormRepository.save(form);
-
         String studentSig = (form.getStudent() != null) ? form.getStudent().getSignatureSpecimenUrl() : null;
-        String clSig = request.getSignatureBase64();
+        String clSig = request != null ? request.getSignatureBase64() : null;
         if (clSig == null || clSig.trim().isEmpty() || clSig.startsWith("CLASS_LEADER") || (studentSig != null && clSig.equals(studentSig))) {
             clSig = user.getSignatureSpecimenUrl();
         }
@@ -318,13 +434,21 @@ public class WorkflowServiceImpl implements WorkflowService {
         if (clSig != null && (clSig.trim().isEmpty() || clSig.startsWith("CLASS_LEADER"))) {
             clSig = null;
         }
-        if (clSig != null) {
-            clSig = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(clSig);
+        if (clSig == null || clSig.trim().isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-015: Bạn chưa đăng ký ảnh chữ ký. Vui lòng đăng ký tại \"Chữ ký của tôi\".");
+        }
+        clSig = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(clSig);
+        if (user.getSignatureSpecimenUrl() == null || user.getSignatureSpecimenUrl().trim().isEmpty()) {
             user.setSignatureSpecimenUrl(clSig);
             user.setIsSignatureLocked(true);
             user.setSignatureRegisteredAt(java.time.Instant.now());
             userRepository.save(user);
         }
+
+        form.setClassTotal(classTotal);
+        String oldStatus = form.getStatus().name();
+        form.setStatus(ScoreFormStatus.CLASS_APPROVED);
+        scoreFormRepository.save(form);
 
         SignatureLog sigLog = new SignatureLog();
         sigLog.setScoreForm(form);
@@ -359,10 +483,8 @@ public class WorkflowServiceImpl implements WorkflowService {
     public void rejectForm(Long userId, Long formId, RejectRequest request) {
         User user = userRepository.findById(userId).orElseThrow();
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow();
-        if (user.getRole() != Role.ADMIN && form.getStudent() != null && form.getStudent().getId().equals(userId)) {
-            throw new vn.edu.drl.backend.exception.BusinessException("BUS-CLS02-04: Cán bộ lớp không thể tự từ chối phiếu của chính mình");
-        }
-        if (form.getIsLocked()) throw new RuntimeException("409 FORM_LOCKED");
+        assertCanAccessFormScope(user, form, true);
+        if (Boolean.TRUE.equals(form.getIsLocked())) throw new RuntimeException("409 FORM_LOCKED");
 
         String oldStatus = form.getStatus().name();
         if (form.getStatus() != ScoreFormStatus.SUBMITTED && form.getStatus() != ScoreFormStatus.CLASS_APPROVED) {

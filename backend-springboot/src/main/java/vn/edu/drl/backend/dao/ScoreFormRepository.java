@@ -31,6 +31,17 @@ public interface ScoreFormRepository extends JpaRepository<ScoreForm, Long> {
         org.springframework.data.domain.Pageable pageable
     );
 
+    @org.springframework.data.jpa.repository.Query(
+        value = "SELECT sf FROM ScoreForm sf WHERE sf.status IN :statuses AND sf.student.classEntity.id = :classId AND sf.student.id != :studentId ORDER BY sf.updatedAt DESC",
+        countQuery = "SELECT COUNT(sf) FROM ScoreForm sf WHERE sf.status IN :statuses AND sf.student.classEntity.id = :classId AND sf.student.id != :studentId"
+    )
+    org.springframework.data.domain.Page<ScoreForm> findProcessedQueueForClassReviewer(
+        @org.springframework.data.repository.query.Param("statuses") java.util.Collection<vn.edu.drl.backend.enu.ScoreFormStatus> statuses,
+        @org.springframework.data.repository.query.Param("classId") Long classId,
+        @org.springframework.data.repository.query.Param("studentId") Long studentId,
+        org.springframework.data.domain.Pageable pageable
+    );
+
     long countByEvaluationPeriodId(Long periodId);
     long countByEvaluationPeriodIdAndStatus(Long periodId, vn.edu.drl.backend.enu.ScoreFormStatus status);
     java.util.List<ScoreForm> findByEvaluationPeriodId(Long periodId);

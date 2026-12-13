@@ -39,7 +39,6 @@ export default function SignConfirmModal({
 
   const submit = async () => {
     if (!checked) return setError("Vui lòng xác nhận đã xem xét nội dung")
-    if (password && password !== "123456") return setError("Mật khẩu không đúng")
     setError("")
     setLoading(true)
     await new Promise((resolve) => setTimeout(resolve, 400))

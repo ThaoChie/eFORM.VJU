@@ -91,7 +91,14 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     public Map<String, Object> getNotifications(Long userId, Pageable pageable) {
-        Page<Notification> page = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+        return getNotifications(userId, pageable, false);
+    }
+
+    @Override
+    public Map<String, Object> getNotifications(Long userId, Pageable pageable, boolean unreadOnly) {
+        Page<Notification> page = unreadOnly
+                ? notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(userId, pageable)
+                : notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
         long unreadCount = notificationRepository.countByUserIdAndIsReadFalse(userId);
         
         Map<String, Object> response = new HashMap<>();
@@ -106,7 +113,7 @@ public class NotificationServiceImpl implements NotificationService {
         Notification notification = notificationRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Notification not found"));
         if (!notification.getUser().getId().equals(userId)) {
-            throw new RuntimeException("Access denied");
+            throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Bạn không có quyền truy cập thông báo này");
         }
         notification.setIsRead(true);
         notificationRepository.save(notification);

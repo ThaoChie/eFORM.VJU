@@ -645,10 +645,14 @@ export default function PdfViewer({
           >
             <Plus className="size-3.5" />
           </IconButton>
-          <div className="mx-1 h-4 w-px bg-slate-200" />
-          <IconButton label="In phiếu" onClick={handlePrint}>
-            <Printer className="size-3.5" />
-          </IconButton>
+          {official && (
+            <>
+              <div className="mx-1 h-4 w-px bg-slate-200" />
+              <IconButton label="In phiếu" onClick={handlePrint}>
+                <Printer className="size-3.5" />
+              </IconButton>
+            </>
+          )}
         </div>
       </div>
 

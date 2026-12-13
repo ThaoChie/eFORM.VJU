@@ -172,22 +172,51 @@ class WorkflowServiceImplTest {
         dd.setCriteriaId(5L);
         dd.setClassScore(new BigDecimal("85"));
         req.setDetails(List.of(dd));
-        req.setNote("OK");
+        req.setNote("Nhận xét đánh giá đạt chuẩn 10 ký tự");
 
         when(userRepository.findById(20L)).thenReturn(Optional.of(leader));
         when(scoreFormRepository.findById(100L)).thenReturn(Optional.of(form));
         when(scoreFormDetailRepository.findByScoreFormId(100L)).thenReturn(List.of(detail));
         when(userRepository.findByDepartmentIdAndRole(1L, Role.DEAN)).thenReturn(List.of(dean));
 
+        assertThrows(BusinessException.class, () -> service.classApprove(20L, 100L, req, "127.0.0.1"));
+        leader.setSignatureSpecimenUrl("data:image/png;base64,BBB");
+
         service.classApprove(20L, 100L, req, "127.0.0.1");
         assertEquals(ScoreFormStatus.CLASS_APPROVED, form.getStatus());
         assertEquals(new BigDecimal("85"), form.getClassTotal());
-        verify(auditService).log(eq(100L), eq(20L), eq("CLASS_APPROVE"), eq("SUBMITTED"), eq("CLASS_APPROVED"), eq("OK"));
+        verify(auditService).log(eq(100L), eq(20L), eq("CLASS_APPROVE"), eq("SUBMITTED"), eq("CLASS_APPROVED"), eq("Nhận xét đánh giá đạt chuẩn 10 ký tự"));
+
+        // Save review draft keeps SUBMITTED
+        form.setStatus(ScoreFormStatus.SUBMITTED);
+        service.saveClassReviewDraft(20L, 100L, req);
+        assertEquals(ScoreFormStatus.SUBMITTED, form.getStatus());
 
         // Self review blocked
         form.setStatus(ScoreFormStatus.SUBMITTED);
         form.setStudent(leader);
         assertThrows(BusinessException.class, () -> service.classApprove(20L, 100L, req, "127.0.0.1"));
+
+        // BUS-CLS02-02: Head Class Leader cannot approve another Head Class Leader's form; Deputy can
+        User otherLeader = new User();
+        otherLeader.setId(21L);
+        otherLeader.setRole(Role.CLASS_LEADER);
+        otherLeader.setPositionTitle("Lớp trưởng");
+        otherLeader.setClassEntity(cls);
+        form.setStudent(otherLeader);
+        leader.setPositionTitle("Lớp trưởng");
+        assertThrows(BusinessException.class, () -> service.classApprove(20L, 100L, req, "127.0.0.1"));
+
+        leader.setPositionTitle("Lớp phó");
+        service.classApprove(20L, 100L, req, "127.0.0.1");
+        assertEquals(ScoreFormStatus.CLASS_APPROVED, form.getStatus());
+
+        // Cross-class access blocked (403 FORBIDDEN_SCOPE)
+        ClassEntity otherClass = new ClassEntity();
+        otherClass.setId(999L);
+        otherLeader.setClassEntity(otherClass);
+        form.setStatus(ScoreFormStatus.SUBMITTED);
+        assertThrows(AccessDeniedException.class, () -> service.getFormDetail(20L, 100L));
     }
 
     @Test
@@ -208,6 +237,11 @@ class WorkflowServiceImplTest {
         assertEquals(ScoreFormStatus.REJECTED, form.getStatus());
         assertTrue(sl.getIsRevoked());
         verify(emailService).sendFormRejectedEmail(form, "Ban Chủ nhiệm Khoa", "Thiếu minh chứng");
+
+        // Blank reject reason must fail ERR-027
+        form.setStatus(ScoreFormStatus.SUBMITTED);
+        RejectRequest emptyReq = new RejectRequest();
+        assertThrows(BusinessException.class, () -> service.rejectForm(30L, 100L, emptyReq));
     }
 
     @Test

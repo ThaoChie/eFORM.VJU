@@ -18,6 +18,9 @@ public interface NotificationService {
     void createBatchNotifications(List<User> recipients, String title, String content, NotificationType type, String linkUrl);
     void createBatchNotificationsAsync(List<User> recipients, String title, String content, NotificationType type, String linkUrl);
     Map<String, Object> getNotifications(Long userId, Pageable pageable);
+    default Map<String, Object> getNotifications(Long userId, Pageable pageable, boolean unreadOnly) {
+        return getNotifications(userId, pageable);
+    }
     void markAsRead(Long id, Long userId);
     void markAllAsRead(Long userId);
 }
