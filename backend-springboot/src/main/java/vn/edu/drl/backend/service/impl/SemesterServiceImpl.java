@@ -25,6 +25,9 @@ public class SemesterServiceImpl implements SemesterService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private vn.edu.drl.backend.dao.FormVersionRepository formVersionRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.ScoreFormRepository scoreFormRepository;
+
     public List<SemesterResponse> getAllSemesters() {
         return semesterRepository.findAll().stream()
                 .map(this::mapToResponse)
@@ -92,7 +95,10 @@ public class SemesterServiceImpl implements SemesterService {
     @Transactional
     public void deleteSemester(Long id) {
         if (hasActiveEvaluationPeriod(id)) {
-            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-04: Không thể xóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-035 / BR-SEM-04: Không thể xóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
+        }
+        if (isLinkedToPeriodOrForm(id) || hasScoreForms(id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-035 / BR-SEM-04: Không thể xóa học kỳ đã phát sinh kỳ chấm ĐRL, phiên bản biểu mẫu hoặc phiếu đánh giá.");
         }
         semesterRepository.deleteById(id);
     }
@@ -136,6 +142,12 @@ public class SemesterServiceImpl implements SemesterService {
         boolean linkedForm = formVersionRepository != null && formVersionRepository.findAll().stream()
                 .anyMatch(f -> f.getSemester() != null && semesterId.equals(f.getSemester().getId()));
         return linkedPeriod || linkedForm;
+    }
+
+    private boolean hasScoreForms(Long semesterId) {
+        if (scoreFormRepository == null) return false;
+        List<?> forms = scoreFormRepository.findBySemesterId(semesterId);
+        return forms != null && !forms.isEmpty();
     }
 
     private boolean hasActiveEvaluationPeriod(Long semesterId) {
