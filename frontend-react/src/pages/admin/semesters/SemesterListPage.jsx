@@ -89,7 +89,15 @@ export default function SemesterListPage() {
       toast.error("Vui lòng nhập tên học kỳ.")
       return
     }
-    if (form.startDate && form.endDate && form.startDate >= form.endDate) {
+    if (!form.academicYear.trim()) {
+      toast.error("Vui lòng nhập năm học.")
+      return
+    }
+    if (!form.startDate || !form.endDate) {
+      toast.error("BR-SEM-02: Ngày bắt đầu và ngày kết thúc học kỳ là bắt buộc.")
+      return
+    }
+    if (form.startDate >= form.endDate) {
       toast.error("BR-SEM-02: Ngày bắt đầu học kỳ phải nhỏ hơn ngày kết thúc.")
       return
     }
