@@ -681,7 +681,8 @@ export default function FormDesignerPage() {
     }
 
     if (totalMaxScore !== 100) {
-      toast.error(`Tổng điểm tối đa hiện tại là ${totalMaxScore}đ. Quy chế yêu cầu phải đúng 100đ!`);
+      toast.error(`ERR-040: Tổng điểm tối đa hiện tại là ${totalMaxScore}đ. Quy chế yêu cầu phải đúng 100đ!`);
+      return;
     }
 
     setIsSaving(true);
