@@ -669,9 +669,6 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
 
         if (period.getSemester() != null) {
             List<ScoreForm> forms = scoreFormRepository.findByEvaluationPeriodId(period.getId());
-            if (forms.isEmpty()) {
-                forms = scoreFormRepository.findBySemesterId(period.getSemester().getId());
-            }
             for (ScoreForm f : forms) {
                 f.setIsLocked(true); // Khóa cứng Read-only
                 lockedCount++;
