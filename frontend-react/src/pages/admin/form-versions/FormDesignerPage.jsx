@@ -326,6 +326,8 @@ export default function FormDesignerPage() {
   const [confirmExitOpen, setConfirmExitOpen] = useState(false)
   const [isDirty, setIsDirty] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [templateStatus, setTemplateStatus] = useState("DRAFT")
+  const isLocked = templateStatus === "ACTIVE" || templateStatus === "INACTIVE"
 
   // Fetch initial fields and existing form version layout
   useEffect(() => {
@@ -350,6 +352,7 @@ export default function FormDesignerPage() {
             setFormCode(tpl.formCode || formCode);
             setVersionNo(tpl.versionNo || versionNo);
             setSemesterName(tpl.semesterName || semesterName);
+            setTemplateStatus(tpl.status || "DRAFT");
             if (tpl.semesterId || tpl.semester?.id) {
               setSemesterId(tpl.semesterId || tpl.semester?.id);
             }
@@ -675,6 +678,11 @@ export default function FormDesignerPage() {
 
   // Save layout
   const handleSaveLayout = async () => {
+    if (isLocked) {
+      toast.error("BUS-ADM08-01 / ERR-035: Phiên bản biểu mẫu đã ban hành (Hiệu lực) hoặc Ngừng áp dụng, không thể chỉnh sửa!");
+      return;
+    }
+
     if (blocks.length === 0) {
       toast.error("Biểu mẫu không được để trống khối");
       return;
@@ -696,9 +704,9 @@ export default function FormDesignerPage() {
         await formService.updateTemplate(id, {
           formCode,
           formName,
-          semesterId: semesterId ? Number(semesterId) : 1,
+          semesterId: semesterId ? Number(semesterId) : undefined,
           templateLayoutJson: formattedJsonString,
-          status: "DRAFT"
+          status: templateStatus
         });
       }
       toast.success("Lưu cấu hình biểu mẫu (jsonForm) thành công!");
@@ -807,8 +815,9 @@ export default function FormDesignerPage() {
           <Button
             variant="secondary"
             onClick={handleLoadOfficialTemplate}
-            className="h-9 text-xs text-slate-700 hover:text-brand"
-            title="Nạp đầy đủ 5 nhóm tiêu chí (100đ) theo đúng Phôi Word DRL 2026"
+            disabled={isLocked}
+            className="h-9 text-xs text-slate-700 hover:text-brand disabled:opacity-50"
+            title={isLocked ? "Phiên bản đã khóa chỉnh sửa" : "Nạp đầy đủ 5 nhóm tiêu chí (100đ) theo đúng Phôi Word DRL 2026"}
           >
             <FileText className="size-4 text-brand" />
             Nạp Phôi DRL 2026
@@ -819,13 +828,21 @@ export default function FormDesignerPage() {
             variant="primary"
             onClick={handleSaveLayout}
             loading={isSaving}
-            className="h-9 text-xs"
+            disabled={isLocked}
+            className="h-9 text-xs disabled:opacity-50"
+            title={isLocked ? "Phiên bản ở trạng thái Hiệu lực/Ngừng áp dụng không được chỉnh sửa" : "Lưu cấu hình"}
           >
             <Save className="size-4" />
-            Lưu cấu hình
+            {isLocked ? "Đã khóa chỉnh sửa" : "Lưu cấu hình"}
           </Button>
         </div>
       </div>
+
+      {isLocked && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800 font-medium flex items-center gap-2">
+          <span>Phiên bản biểu mẫu đang ở trạng thái <strong>{templateStatus}</strong> (chỉ xem). Không thể lưu thay đổi trên phiên bản đã ban hành hoặc ngừng áp dụng.</span>
+        </div>
+      )}
 
       {/* BODY 3 CỘT */}
       <div className="flex flex-1 overflow-hidden">
