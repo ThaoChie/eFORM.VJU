@@ -187,22 +187,39 @@ export default function EvaluationPeriodListPage() {
   const handleSaveSemester = async (e) => {
     e.preventDefault()
     const errs = {}
-    if (!semesterForm.semesterCode?.trim()) errs.semesterCode = "Mã học kỳ bắt buộc"
-    if (!semesterForm.semesterName?.trim()) errs.semesterName = "Tên học kỳ bắt buộc"
-    if (!semesterForm.academicYear?.trim()) errs.academicYear = "Năm học bắt buộc"
+    const code = semesterForm.semesterCode?.trim() || ""
+    const name = semesterForm.semesterName?.trim() || ""
+    const year = semesterForm.academicYear?.trim() || ""
+    if (!code) errs.semesterCode = "Mã học kỳ bắt buộc"
+    else if (/\s/.test(code)) errs.semesterCode = "Mã học kỳ không được chứa khoảng trắng"
+    if (!name) errs.semesterName = "Tên học kỳ bắt buộc"
+    if (!year) errs.academicYear = "Năm học bắt buộc"
+    if (!semesterForm.startDate) errs.startDate = "Ngày bắt đầu bắt buộc"
+    if (!semesterForm.endDate) errs.endDate = "Ngày kết thúc bắt buộc"
+    if (semesterForm.startDate && semesterForm.endDate && semesterForm.startDate >= semesterForm.endDate) {
+      errs.endDate = "Ngày kết thúc phải sau ngày bắt đầu"
+    }
 
     if (Object.keys(errs).length > 0) {
       setSemesterErrors(errs)
       return
     }
+    setSemesterErrors({})
+
+    const payload = {
+      ...semesterForm,
+      semesterCode: code,
+      semesterName: name,
+      academicYear: year,
+    }
 
     setSemesterSaving(true)
     try {
       if (semesterForm.id) {
-        await semesterService.update(semesterForm.id, semesterForm)
+        await semesterService.update(semesterForm.id, payload)
         toast.success("Cập nhật học kỳ thành công!")
       } else {
-        const saved = await semesterService.create(semesterForm)
+        const saved = await semesterService.create(payload)
         toast.success("Thêm mới học kỳ thành công!")
         if (createModalOpen && saved?.id) {
           setCreateForm((prev) => ({ ...prev, semesterId: String(saved.id) }))
@@ -2557,6 +2574,11 @@ export default function EvaluationPeriodListPage() {
                     </div>
                     <div className="text-slate-500 text-[11px]">
                       Năm học: <strong>{sem.academicYear}</strong>
+                      {(sem.startDate || sem.endDate) && (
+                        <span className="ml-2">
+                          • Thời gian: {formatDate(sem.startDate)} – {formatDate(sem.endDate)}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -2652,6 +2674,37 @@ export default function EvaluationPeriodListPage() {
             {semesterErrors.academicYear && (
               <span className="block mt-1 text-xs text-brand">{semesterErrors.academicYear}</span>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Ngày bắt đầu <span className="text-brand">*</span>
+              </label>
+              <input
+                type="date"
+                value={semesterForm.startDate}
+                onChange={(e) => setSemesterForm({ ...semesterForm, startDate: e.target.value })}
+                className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand"
+              />
+              {semesterErrors.startDate && (
+                <span className="block mt-1 text-xs text-brand">{semesterErrors.startDate}</span>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Ngày kết thúc <span className="text-brand">*</span>
+              </label>
+              <input
+                type="date"
+                value={semesterForm.endDate}
+                onChange={(e) => setSemesterForm({ ...semesterForm, endDate: e.target.value })}
+                className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand"
+              />
+              {semesterErrors.endDate && (
+                <span className="block mt-1 text-xs text-brand">{semesterErrors.endDate}</span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 pt-1">
