@@ -1,8 +1,8 @@
-import { CalendarRange, Download, Pencil, Plus, Search } from "lucide-react"
+import { CalendarRange, Download, Pencil, Plus, Search, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import toast from "react-hot-toast"
 import { semesterService } from "../../../services/semester-service"
-import { Button, Card, Input, Modal, Select } from "../../../components/ui/Primitives"
+import { Button, Card, Input, Modal, Pagination, ResetFilterButton, Select } from "../../../components/ui/Primitives"
 import StatusTag from "../../../components/ui/StatusTag"
 
 export default function SemesterListPage() {
@@ -10,6 +10,8 @@ export default function SemesterListPage() {
   const [loading, setLoading] = useState(true)
   const [keyword, setKeyword] = useState("")
   const [statusFilter, setStatusFilter] = useState("ALL")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -51,6 +53,30 @@ export default function SemesterListPage() {
       )
     })
   }, [items, keyword, statusFilter])
+
+  const paginated = useMemo(() => {
+    const start = (page - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, page, pageSize])
+
+  const handleResetFilters = () => {
+    setKeyword("")
+    setStatusFilter("ALL")
+    setPage(1)
+  }
+
+  const handleDelete = async (item) => {
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa học kỳ "${item.semesterName}" (${item.semesterCode})?`)) {
+      return
+    }
+    try {
+      await semesterService.delete(item.id)
+      toast.success("Đã xóa học kỳ thành công!")
+      load()
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || "Không thể xóa học kỳ")
+    }
+  }
 
   const openCreate = () => {
     setEditing(null)
@@ -171,16 +197,27 @@ export default function SemesterListPage() {
             <Search className="size-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => {
+                setKeyword(e.target.value)
+                setPage(1)
+              }}
               placeholder="Tìm theo mã, tên học kỳ, năm học..."
               className="pl-9"
             />
           </div>
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-44">
+          <Select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value)
+              setPage(1)
+            }}
+            className="w-44"
+          >
             <option value="ALL">Tất cả trạng thái</option>
             <option value="ACTIVE">Hiệu lực</option>
             <option value="INACTIVE">Vô hiệu hóa</option>
           </Select>
+          <ResetFilterButton onClick={handleResetFilters} />
         </div>
 
         {loading ? (
@@ -202,9 +239,9 @@ export default function SemesterListPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((s, idx) => (
+                {paginated.map((s, idx) => (
                   <tr key={s.id} className="border-b border-slate-100 hover:bg-canvas/50">
-                    <td className="py-2.5 pr-3 text-muted">{idx + 1}</td>
+                    <td className="py-2.5 pr-3 text-muted">{(page - 1) * pageSize + idx + 1}</td>
                     <td className="py-2.5 pr-3 font-mono font-semibold text-ink">{s.semesterCode}</td>
                     <td className="py-2.5 pr-3 font-medium text-ink">{s.semesterName}</td>
                     <td className="py-2.5 pr-3 text-slate-600">{s.academicYear}</td>
@@ -215,15 +252,32 @@ export default function SemesterListPage() {
                       <StatusTag status={s.isActive ? "ACTIVE" : "INACTIVE"} />
                     </td>
                     <td className="py-2.5 text-right">
-                      <Button variant="secondary" className="h-8 px-2.5 text-xs" onClick={() => openEdit(s)}>
-                        <Pencil className="size-3.5" />
-                        Sửa
-                      </Button>
+                      <div className="inline-flex items-center gap-1.5 justify-end">
+                        <Button variant="secondary" className="h-8 px-2.5 text-xs" onClick={() => openEdit(s)}>
+                          <Pencil className="size-3.5" />
+                          Sửa
+                        </Button>
+                        <Button variant="danger" className="h-8 px-2.5 text-xs" onClick={() => handleDelete(s)}>
+                          <Trash2 className="size-3.5" />
+                          Xóa
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <Pagination
+              currentPage={page}
+              pageSize={pageSize}
+              totalItems={filtered.length}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize)
+                setPage(1)
+              }}
+              className="mt-4 rounded-xl border border-line"
+            />
           </div>
         )}
       </Card>

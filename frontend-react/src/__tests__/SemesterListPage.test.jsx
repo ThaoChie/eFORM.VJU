@@ -8,6 +8,7 @@ vi.mock("../services/semester-service", () => ({
     list: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    delete: vi.fn(),
   },
 }))
 
@@ -41,6 +42,9 @@ describe("SemesterListPage (UC-ADM-10)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Thêm mới học kỳ/i }))
     fireEvent.change(screen.getByPlaceholderText(/VD: HK1_2026_2027/i), { target: { value: "hk2_2026" } })
     fireEvent.change(screen.getByPlaceholderText(/VD: Học kỳ 1/i), { target: { value: "Học kỳ 2" } })
+    const dateInputs = document.querySelectorAll('input[type="date"]')
+    fireEvent.change(dateInputs[0], { target: { value: "2027-02-01" } })
+    fireEvent.change(dateInputs[1], { target: { value: "2027-06-15" } })
     fireEvent.click(screen.getByRole("button", { name: /Lưu học kỳ/i }))
 
     await waitFor(() => {
