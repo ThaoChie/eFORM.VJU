@@ -8,6 +8,7 @@ import ProgressStepper from "../../components/ui/ProgressStepper"
 import StatusTag from "../../components/ui/StatusTag"
 import { Button, Card, PageTitle } from "../../components/ui/Primitives"
 import { client } from "../../lib/axios/client"
+import { notificationService } from "../../services/notification-service"
 
 export default function StudentDashboard() {
   const navigate = useNavigate()
@@ -245,13 +246,30 @@ export default function StudentDashboard() {
               return (
                 <div
                   key={item.id}
-                  onClick={() => {
+                  onClick={async () => {
+                    if (!item.read && item.id) {
+                      try {
+                        await notificationService.markAsRead(item.id)
+                        setData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                notifications: (prev.notifications || []).map((n) =>
+                                  n.id === item.id ? { ...n, read: true } : n
+                                ),
+                              }
+                            : prev
+                        )
+                      } catch {
+                        // Do not block navigation if markAsRead fails
+                      }
+                    }
                     if (item.linkUrl) {
                       navigate(item.linkUrl)
                     }
                   }}
                   className={`flex items-start gap-3 py-3 transition rounded-lg px-2 -mx-2 ${
-                    item.linkUrl ? "cursor-pointer hover:bg-slate-50" : ""
+                    item.linkUrl || !item.read ? "cursor-pointer hover:bg-slate-50" : ""
                   } ${isUnread ? "bg-blue-50/30" : ""}`}
                 >
                   <span

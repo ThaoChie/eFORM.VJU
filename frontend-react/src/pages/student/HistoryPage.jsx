@@ -47,11 +47,16 @@ export default function HistoryPage() {
   }, [])
 
   // Mở modal xem PDF chi tiết của 1 phiếu
-  const handleViewPdf = async (formId) => {
+  const handleViewPdf = async (rowOrId) => {
+    const formId = typeof rowOrId === "object" ? rowOrId?.id : rowOrId
+    const rowAcademicYear = typeof rowOrId === "object" ? rowOrId?.academicYear : undefined
     try {
       setLoadingFormId(formId)
       const formDetail = await submissionService.getMyFormById(formId)
-      setSelectedForm(formDetail)
+      setSelectedForm({
+        ...formDetail,
+        academicYear: formDetail?.academicYear || rowAcademicYear || "",
+      })
       setPdfModalOpen(true)
     } catch (err) {
       console.error("Lỗi khi tải chi tiết phiếu:", err)
@@ -63,12 +68,13 @@ export default function HistoryPage() {
 
   // Tải / In phiếu PDF
   const handleDownloadPdf = async (row) => {
-    if (row.pdfFileUrl && row.pdfFileUrl.trim() !== "") {
-      window.open(row.pdfFileUrl, "_blank")
+    const rawUrl = typeof row?.pdfFileUrl === "string" ? row.pdfFileUrl.trim() : ""
+    if (/^https?:\/\//i.test(rawUrl)) {
+      window.open(rawUrl, "_blank", "noopener,noreferrer")
       return
     }
-    // Nếu chưa có file s3 trực tiếp, mở modal để sinh viên xem và chọn In / Xuất PDF
-    await handleViewPdf(row.id)
+    // Nếu pdfFileUrl chỉ là object key (chưa phải URL đầy đủ) hoặc chưa có file trực tiếp, mở modal để sinh viên xem và chọn In / Xuất PDF
+    await handleViewPdf(row)
     toast.success("Vui lòng nhấn nút 'In / Xuất PDF' trên thanh công cụ để lưu file.")
   }
 
@@ -203,7 +209,7 @@ export default function HistoryPage() {
                 <div className="flex items-center gap-1">
                   <IconButton
                     label="Xem PDF"
-                    onClick={() => handleViewPdf(r.id)}
+                    onClick={() => handleViewPdf(r)}
                     disabled={loadingFormId === r.id}
                   >
                     {loadingFormId === r.id ? (
@@ -261,7 +267,7 @@ export default function HistoryPage() {
               signatureSpecimenUrl: selectedForm.studentSignature || user?.signatureSpecimenUrl,
             }}
             semesterName={selectedForm.semesterName}
-            academicYear="2026 - 2027"
+            academicYear={selectedForm.academicYear || "—"}
             official={selectedForm.status === "DEAN_APPROVED"}
             scores={scoresMap}
             classScores={classScoresMap}
