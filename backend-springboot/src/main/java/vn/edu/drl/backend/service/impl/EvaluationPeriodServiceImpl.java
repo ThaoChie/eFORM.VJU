@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.drl.backend.Wrapper.PageWrapper;
 import vn.edu.drl.backend.dao.*;
 import vn.edu.drl.backend.dto.request.EvaluationPeriodRequest;
 import vn.edu.drl.backend.dto.request.ExtendDeadlineRequest;
@@ -99,6 +100,26 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         return merged.values().stream()
                 .map(this::mapToResponseWithoutHistory)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageWrapper<EvaluationPeriodResponse> searchPeriodsPaged(
+            String keyword,
+            Long semesterId,
+            EvaluationPeriodStatus status,
+            int page,
+            int size
+    ) {
+        List<EvaluationPeriodResponse> all = searchPeriods(keyword, semesterId, status);
+        int safePage = Math.max(page, 0);
+        int safeSize = size > 0 ? size : 10;
+        long total = all.size();
+        int totalPages = (int) Math.ceil((double) total / safeSize);
+        int fromIndex = Math.min(safePage * safeSize, all.size());
+        int toIndex = Math.min(fromIndex + safeSize, all.size());
+        List<EvaluationPeriodResponse> slice = all.subList(fromIndex, toIndex);
+        return new PageWrapper<>(slice, safePage, safeSize, total, totalPages);
     }
 
     @Override

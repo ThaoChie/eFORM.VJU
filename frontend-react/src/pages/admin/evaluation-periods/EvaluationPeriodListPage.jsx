@@ -34,6 +34,7 @@ import {
   IconButton,
   ActionViewButton,
   Modal,
+  Pagination,
 } from "../../../components/ui/Primitives"
 
 import { evaluationPeriodService } from "../../../services/evaluation-period-service"
@@ -45,7 +46,8 @@ export default function EvaluationPeriodListPage() {
   const [periods, setPeriods] = useState([])
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(1)
-  const pageSize = 10
+  const [pageSize, setPageSize] = useState(10)
+  const [totalItems, setTotalItems] = useState(0)
 
   // Filter & Search states
   const [searchTerm, setSearchTerm] = useState("")
@@ -272,22 +274,36 @@ export default function EvaluationPeriodListPage() {
 
   const fetchSeqRef = useRef(0)
 
-  const fetchPeriods = async (overrideFilters = null) => {
+  const fetchPeriods = async (overrideFilters = null, overridePage = null, overrideSize = null) => {
     const reqSeq = ++fetchSeqRef.current
     setLoading(true)
     try {
       const kw = overrideFilters ? (overrideFilters.searchTerm ?? "") : searchTerm
       const sem = overrideFilters ? (overrideFilters.semesterFilter ?? "") : semesterFilter
       const st = overrideFilters ? (overrideFilters.statusFilter ?? "") : statusFilter
+      const targetPage = overridePage ?? page
+      const targetSize = overrideSize ?? pageSize
 
-      const params = {}
+      const params = {
+        page: Math.max(targetPage - 1, 0),
+        size: targetSize,
+      }
       if (kw.trim()) params.keyword = kw.trim()
       if (sem) params.semesterId = sem
       if (st) params.status = st
 
       const data = await evaluationPeriodService.searchPeriods(params)
       if (reqSeq !== fetchSeqRef.current) return
-      setPeriods(Array.isArray(data) ? data : [])
+      if (Array.isArray(data)) {
+        setPeriods(data)
+        setTotalItems(data.length)
+      } else if (data && Array.isArray(data.content)) {
+        setPeriods(data.content)
+        setTotalItems(data.totalElements ?? data.content.length)
+      } else {
+        setPeriods([])
+        setTotalItems(0)
+      }
     } catch (err) {
       if (reqSeq !== fetchSeqRef.current) return
       console.error("Lỗi tải danh sách kỳ chấm:", err)
@@ -301,18 +317,21 @@ export default function EvaluationPeriodListPage() {
 
   const handleSearch = (e) => {
     if (e) e.preventDefault()
-    setPage(1)
-    fetchPeriods()
+    if (page !== 1) {
+      setPage(1)
+    } else {
+      fetchPeriods(null, 1, pageSize)
+    }
   }
 
   const handleResetFilters = () => {
-    const hasFilterChange = Boolean(searchTerm !== "" || semesterFilter !== "" || statusFilter !== "")
+    const hasFilterChange = Boolean(searchTerm !== "" || semesterFilter !== "" || statusFilter !== "" || page !== 1)
     setSearchTerm("")
     setSemesterFilter("")
     setStatusFilter("")
     setPage(1)
     if (!hasFilterChange) {
-      fetchPeriods({ searchTerm: "", semesterFilter: "", statusFilter: "" })
+      fetchPeriods({ searchTerm: "", semesterFilter: "", statusFilter: "" }, 1, pageSize)
     }
   }
 
@@ -322,7 +341,7 @@ export default function EvaluationPeriodListPage() {
 
   useEffect(() => {
     fetchPeriods()
-  }, [searchTerm, semesterFilter, statusFilter])
+  }, [searchTerm, semesterFilter, statusFilter, page, pageSize])
 
   // Danh sách các phiên bản biểu mẫu ở trạng thái ACTIVE (BR-KCDRL-03)
   const activeFormVersions = useMemo(
@@ -1373,6 +1392,19 @@ export default function EvaluationPeriodListPage() {
           emptyText="Chưa có kỳ chấm ĐRL nào phù hợp."
         />
       </div>
+
+      {/* Phân trang chuẩn hệ thống */}
+      <Pagination
+        currentPage={page}
+        pageSize={pageSize}
+        totalItems={totalItems}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize)
+          setPage(1)
+        }}
+        className="mt-4 rounded-xl border border-line"
+      />
 
       {/* ========================================================================= */}
       {/* 1. Modal: Thêm mới kỳ chấm */}
