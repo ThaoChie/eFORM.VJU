@@ -539,7 +539,7 @@ export default function DirectoryPage() {
               <option value="ADMIN">Quản trị viên</option>
               <option value="STUDENT">Sinh viên</option>
               <option value="CLASS_LEADER">Lớp trưởng</option>
-              <option value="CLASS_DEPUTY">Lớp phó</option>
+              <option value="CLASS_LEADER">Cán bộ lớp (Lớp trưởng / Lớp phó)</option>
               <option value="DEAN">Trưởng khoa</option>
             </Select>
             <Select
@@ -1338,7 +1338,7 @@ export default function DirectoryPage() {
               <Button variant="primary" onClick={async () => {
                 if (form.mode === 'create' && !form.userCode?.trim()) return toast.error("Vui lòng nhập mã người dùng");
                 if (!form.fullName?.trim() || !form.email?.trim()) return toast.error("Vui lòng nhập tên người dùng và email");
-                if (["STUDENT", "CLASS_LEADER", "CLASS_DEPUTY"].includes(form.role || "STUDENT") && !form.classId) {
+                if (["STUDENT", "CLASS_LEADER"].includes(form.role || "STUDENT") && !form.classId) {
                   return toast.error("Vui lòng chọn Lớp");
                 }
                 try {
@@ -1376,11 +1376,11 @@ export default function DirectoryPage() {
                 <option value="ADMIN">Quản trị viên (Admin)</option>
                 <option value="DEAN">Trưởng khoa</option>
                 <option value="CLASS_LEADER">Lớp trưởng</option>
-                <option value="CLASS_DEPUTY">Lớp phó</option>
+                <option value="CLASS_LEADER">Cán bộ lớp (Lớp trưởng / Lớp phó)</option>
                 <option value="STUDENT">Sinh viên</option>
               </Select>
 
-              {["STUDENT", "DEAN", "CLASS_LEADER", "CLASS_DEPUTY"].includes(form.role) && (
+              {["STUDENT", "DEAN", "CLASS_LEADER"].includes(form.role) && (
                 <>
                   <Select 
                     label="Ngành" 
@@ -1421,7 +1421,7 @@ export default function DirectoryPage() {
                 </Select>
               )}
 
-              {["STUDENT", "CLASS_LEADER", "CLASS_DEPUTY"].includes(form.role) && (
+              {["STUDENT", "CLASS_LEADER"].includes(form.role) && (
                 <Select label="Lớp *" value={form.classId || ""} onChange={e => {
                   const classId = e.target.value ? Number(e.target.value) : null;
                   const foundClass = classes.find(c => c.id === classId);
@@ -1440,7 +1440,7 @@ export default function DirectoryPage() {
                 </Select>
               )}
 
-              {["STUDENT", "CLASS_LEADER", "CLASS_DEPUTY"].includes(form.role) && (
+              {["STUDENT", "CLASS_LEADER"].includes(form.role) && (
                 <Input label="Niên khóa" placeholder="Nhập niên khoá (ví dụ: 2023-2027)" value={form.academicCohort || ""} onChange={e => setForm({...form, academicCohort: e.target.value})} />
               )}
 

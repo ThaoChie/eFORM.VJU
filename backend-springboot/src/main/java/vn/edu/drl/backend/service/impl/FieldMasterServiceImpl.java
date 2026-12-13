@@ -132,6 +132,11 @@ public class FieldMasterServiceImpl implements FieldMasterService {
     public FieldMasterResponse toggleStatus(Long id) {
         FieldMaster field = fieldMasterRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("NOT_FOUND"));
+        if ("sign_student".equalsIgnoreCase(field.getFieldCode())
+                || "sign_class".equalsIgnoreCase(field.getFieldCode())
+                || "sign_dean".equalsIgnoreCase(field.getFieldCode())) {
+            throw new RuntimeException("ERR-043: Không được vô hiệu hóa trường vùng ký mặc định của hệ thống.");
+        }
         boolean current = field.getIsActive() != null ? field.getIsActive() : true;
         field.setIsActive(!current);
         field.setUpdatedAt(Instant.now());
@@ -185,6 +190,9 @@ public class FieldMasterServiceImpl implements FieldMasterService {
     }
 
     private void validateRequest(FieldMasterRequest request, Long excludeId) {
+        if (request.getFieldCode() == null || !request.getFieldCode().matches("^[a-z][a-z0-9_]*$")) {
+            throw new RuntimeException("ERR-042: field_code phải tuân thủ định dạng snake_case (chữ thường, số, gạch dưới).");
+        }
         if (request.getMinValue() != null && request.getMaxValue() != null) {
             if (request.getMinValue().compareTo(request.getMaxValue()) > 0) {
                 throw new RuntimeException("VALIDATION_ERROR: min_value must be <= max_value");
@@ -415,7 +423,7 @@ public class FieldMasterServiceImpl implements FieldMasterService {
             throw new RuntimeException("Lỗi đọc file Excel: " + e.getMessage(), e);
         }
 
-        if (!preview && !fieldsToSave.isEmpty()) {
+        if (!preview && invalidRows == 0 && !fieldsToSave.isEmpty()) {
             for (FieldMaster fm : fieldsToSave) {
                 FieldMaster saved = fieldMasterRepository.save(fm);
                 saveHistory(saved);

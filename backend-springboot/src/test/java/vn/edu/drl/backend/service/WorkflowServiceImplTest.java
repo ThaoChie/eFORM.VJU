@@ -148,7 +148,7 @@ class WorkflowServiceImplTest {
         assertEquals(100L, res.getScoreFormId());
         assertEquals(1, res.getDetails().size());
 
-        // DEAN_APPROVED form detail with signature logs & fallbacks
+        // DEAN_APPROVED without real signature image must NOT synthesize a mock signature
         form.setStatus(ScoreFormStatus.DEAN_APPROVED);
         when(userRepository.findById(30L)).thenReturn(Optional.of(dean));
         SignatureLog s1 = new SignatureLog(); s1.setSignOrder(1); s1.setSignatureImgUrl("data:image/png;base64,AAA"); s1.setIsRevoked(false);
@@ -156,6 +156,11 @@ class WorkflowServiceImplTest {
         SignatureLog s3 = new SignatureLog(); s3.setSignOrder(3); s3.setSignerRole(Role.DEAN); s3.setSigner(dean); s3.setIsRevoked(false);
         when(signatureLogRepository.findByScoreFormId(100L)).thenReturn(List.of(s1, s2, s3));
         when(userRepository.findByDepartmentIdAndRole(1L, Role.DEAN)).thenReturn(List.of(dean));
+        WorkflowDetailResponse deanResNoSig = service.getFormDetail(30L, 100L);
+        assertNull(deanResNoSig.getDeanSignature());
+
+        // When Dean has a real signature in SignatureLog, it is returned
+        s3.setSignatureImgUrl("data:image/png;base64,CCC");
         WorkflowDetailResponse deanRes = service.getFormDetail(30L, 100L);
         assertNotNull(deanRes.getDeanSignature());
     }

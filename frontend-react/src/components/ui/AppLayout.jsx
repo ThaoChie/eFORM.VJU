@@ -6,6 +6,7 @@ import { useAuthStore } from "../../stores/useAuthStore"
 import { Button, IconButton, Modal } from "./Primitives"
 import NotificationBell from "./NotificationBell"
 import UserProfileModal from "../profile/UserProfileModal"
+import ChangePasswordModal from "../auth/ChangePasswordModal"
 
 const getUserInitials = (name) => {
   if (!name) return "U"
@@ -17,8 +18,7 @@ const getUserInitials = (name) => {
 const roleLabelMap = {
   admin: "Quản trị viên",
   student: "Sinh viên",
-  "class-leader": "Cán bộ lớp / Lớp trưởng",
-  "class-deputy": "Lớp phó",
+  "class-leader": "Cán bộ lớp",
   dean: "Ban Chủ nhiệm Khoa"
 }
 
@@ -113,6 +113,7 @@ export default function AppLayout() {
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
 
+  const [changePwdModalOpen, setChangePwdModalOpen] = useState(false)
   const isFirstLogin = Boolean(user?.isFirstLogin || user?.mustChangePassword)
   const isProfileIncomplete = user?.profileCompleted === false
   const groups = menus[user.role] ?? []
@@ -330,7 +331,7 @@ export default function AppLayout() {
                 onClick={() => {
                   setSidebarUserMenuOpen(false)
                   if (isMobile) closeSidebar()
-                  navigate("/change-password")
+                  setChangePwdModalOpen(true)
                 }}
                 className="flex w-full items-center gap-2.5 px-3 py-2.5 text-xs font-medium text-slate-700 hover:bg-canvas rounded-lg transition"
               >
@@ -416,7 +417,12 @@ export default function AppLayout() {
               {user.facultyName || user.className || user.context || "Hệ thống"}
             </span>
             <NotificationBell />
-            <div className="relative" ref={accountMenuRef}>
+            <div
+              className="relative"
+              ref={accountMenuRef}
+              onMouseEnter={() => setAccountMenuOpen(true)}
+              onMouseLeave={() => setAccountMenuOpen(false)}
+            >
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((prev) => !prev)}
@@ -431,7 +437,7 @@ export default function AppLayout() {
               </button>
 
               {accountMenuOpen && (
-                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-line bg-white py-1.5 shadow-lg z-50">
+                <div className="absolute right-0 mt-1 w-52 rounded-xl border border-line bg-white py-1.5 shadow-lg z-50">
                   <div className="px-3.5 py-2 border-b border-line">
                     <p className="text-sm font-semibold text-ink truncate">
                       {user.fullName || user.name}
@@ -492,6 +498,11 @@ export default function AppLayout() {
       <UserProfileModal
         open={profileModalOpen}
         onClose={() => setProfileModalOpen(false)}
+      />
+      <ChangePasswordModal
+        open={changePwdModalOpen}
+        onClose={() => setChangePwdModalOpen(false)}
+        forced={false}
       />
     </div>
   )

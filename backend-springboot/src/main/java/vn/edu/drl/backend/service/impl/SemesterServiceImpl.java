@@ -19,6 +19,12 @@ import java.util.stream.Collectors;
 public class SemesterServiceImpl implements SemesterService {
     private final SemesterRepository semesterRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.EvaluationPeriodRepository evaluationPeriodRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.FormVersionRepository formVersionRepository;
+
     public List<SemesterResponse> getAllSemesters() {
         return semesterRepository.findAll().stream()
                 .map(this::mapToResponse)
@@ -33,8 +39,11 @@ public class SemesterServiceImpl implements SemesterService {
 
     @Transactional
     public SemesterResponse createSemester(SemesterRequest request) {
-        if (semesterRepository.existsBySemesterCode(request.getSemesterCode())) {
-            throw new RuntimeException("Semester code already exists");
+        String code = normalizeAndValidateCode(request.getSemesterCode());
+        request.setSemesterCode(code);
+        validateDates(request.getStartDate(), request.getEndDate());
+        if (semesterRepository.existsBySemesterCode(code)) {
+            throw new RuntimeException("ERR-031: Mã học kỳ đã tồn tại");
         }
 
         if (Boolean.TRUE.equals(request.getIsActive())) {
@@ -53,9 +62,21 @@ public class SemesterServiceImpl implements SemesterService {
         Semester semester = semesterRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Semester not found"));
 
-        if (!semester.getSemesterCode().equals(request.getSemesterCode()) && 
-            semesterRepository.existsBySemesterCode(request.getSemesterCode())) {
-            throw new RuntimeException("Semester code already exists");
+        String code = normalizeAndValidateCode(request.getSemesterCode());
+        request.setSemesterCode(code);
+        validateDates(request.getStartDate(), request.getEndDate());
+
+        boolean codeChanged = !semester.getSemesterCode().equals(code);
+        if (codeChanged && isLinkedToPeriodOrForm(id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-03: Không được thay đổi mã học kỳ đã gắn với đợt chấm ĐRL hoặc phiên bản biểu mẫu.");
+        }
+
+        if (codeChanged && semesterRepository.existsBySemesterCode(code)) {
+            throw new RuntimeException("ERR-031: Mã học kỳ đã tồn tại");
+        }
+
+        if (Boolean.FALSE.equals(request.getIsActive()) && Boolean.TRUE.equals(semester.getIsActive()) && hasActiveEvaluationPeriod(id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-04: Không thể vô hiệu hóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
         }
 
         if (Boolean.TRUE.equals(request.getIsActive()) && !Boolean.TRUE.equals(semester.getIsActive())) {
@@ -70,7 +91,42 @@ public class SemesterServiceImpl implements SemesterService {
 
     @Transactional
     public void deleteSemester(Long id) {
+        if (hasActiveEvaluationPeriod(id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-04: Không thể xóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
+        }
         semesterRepository.deleteById(id);
+    }
+
+    private String normalizeAndValidateCode(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-01: Mã học kỳ không được để trống.");
+        }
+        String trimmed = raw.trim();
+        if (trimmed.chars().anyMatch(Character::isWhitespace)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-01: Mã học kỳ không được chứa khoảng trắng.");
+        }
+        return trimmed.toUpperCase();
+    }
+
+    private void validateDates(java.time.LocalDate start, java.time.LocalDate end) {
+        if (start != null && end != null && !start.isBefore(end)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-02: Ngày bắt đầu học kỳ phải nhỏ hơn ngày kết thúc.");
+        }
+    }
+
+    private boolean isLinkedToPeriodOrForm(Long semesterId) {
+        boolean linkedPeriod = evaluationPeriodRepository != null && evaluationPeriodRepository.findAll().stream()
+                .anyMatch(p -> p.getSemester() != null && semesterId.equals(p.getSemester().getId()));
+        boolean linkedForm = formVersionRepository != null && formVersionRepository.findAll().stream()
+                .anyMatch(f -> f.getSemester() != null && semesterId.equals(f.getSemester().getId()));
+        return linkedPeriod || linkedForm;
+    }
+
+    private boolean hasActiveEvaluationPeriod(Long semesterId) {
+        if (evaluationPeriodRepository == null) return false;
+        return evaluationPeriodRepository.findAll().stream()
+                .anyMatch(p -> p.getSemester() != null && semesterId.equals(p.getSemester().getId())
+                        && p.getStatus() == vn.edu.drl.backend.enu.EvaluationPeriodStatus.DANG_MO);
     }
 
     private void deactivateCurrentActiveSemester() {

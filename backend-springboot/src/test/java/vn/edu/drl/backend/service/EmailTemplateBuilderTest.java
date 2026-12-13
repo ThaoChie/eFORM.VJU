@@ -58,5 +58,11 @@ class EmailTemplateBuilderTest {
         String deanReminder = EmailTemplateBuilder.buildDeanReminderEmail(
                 "Dean", "Khoa CNTT", 12, "https://example.com/batch");
         assertTrue(deanReminder.contains("12 phiếu"));
+
+        String pwdChanged = EmailTemplateBuilder.buildPasswordChangedEmail("User", "https://example.com/login");
+        assertTrue(pwdChanged.contains("cập nhật thành công"));
+
+        String sigChanged = EmailTemplateBuilder.buildSignatureChangedEmail("User", "abc123", "https://example.com/sig");
+        assertTrue(sigChanged.contains("abc123"));
     }
 }

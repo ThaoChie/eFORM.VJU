@@ -38,7 +38,7 @@ public class ReportController {
 
     @GetMapping("/export-excel")
     @PreAuthorize("hasAnyRole('ADMIN', 'DEAN')")
-    public ResponseEntity<InputStreamResource> exportExcel(
+    public ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody> exportExcel(
             @RequestParam(required = false) String studentCode,
             @RequestParam(required = false) Long classId,
             @RequestParam(required = false) Long deptId,
@@ -46,6 +46,14 @@ public class ReportController {
             @RequestParam(required = false) Long semesterId) {
 
         ByteArrayInputStream in = reportService.exportExcel(studentCode, classId, deptId, academicCohort, semesterId);
+        org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody stream = outputStream -> {
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = in.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
+            }
+            outputStream.flush();
+        };
 
         HttpHeaders headers = new HttpHeaders();
         headers.add("Content-Disposition", "attachment; filename=report.xlsx");
@@ -54,7 +62,7 @@ public class ReportController {
                 .ok()
                 .headers(headers)
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(new InputStreamResource(in));
+                .body(stream);
     }
 
     @GetMapping("/forms/{id}/proofs")

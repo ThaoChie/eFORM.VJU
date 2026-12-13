@@ -98,4 +98,41 @@ class SemesterServiceImplTest {
         service.deleteSemester(1L);
         verify(semesterRepository).deleteById(1L);
     }
+
+    @Test
+    void businessRules_BR_SEM_01_to_04() {
+        SemesterRequest badCode = new SemesterRequest();
+        badCode.setSemesterCode("  ");
+        assertThrows(RuntimeException.class, () -> service.createSemester(badCode));
+
+        badCode.setSemesterCode("HK1 2026");
+        assertThrows(RuntimeException.class, () -> service.createSemester(badCode));
+
+        badCode.setSemesterCode("HK1_2026");
+        badCode.setStartDate(LocalDate.of(2026, 10, 1));
+        badCode.setEndDate(LocalDate.of(2026, 9, 1));
+        assertThrows(RuntimeException.class, () -> service.createSemester(badCode));
+
+        var periodRepo = mock(vn.edu.drl.backend.dao.EvaluationPeriodRepository.class);
+        var formRepo = mock(vn.edu.drl.backend.dao.FormVersionRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluationPeriodRepository", periodRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "formVersionRepository", formRepo);
+
+        Semester existing = buildSemester(1L, "HK1_2026", true);
+        vn.edu.drl.backend.model.EvaluationPeriod p = new vn.edu.drl.backend.model.EvaluationPeriod();
+        p.setSemester(existing);
+        p.setStatus(vn.edu.drl.backend.enu.EvaluationPeriodStatus.DANG_MO);
+        when(periodRepo.findAll()).thenReturn(List.of(p));
+        when(semesterRepository.findById(1L)).thenReturn(Optional.of(existing));
+
+        SemesterRequest changeCode = new SemesterRequest();
+        changeCode.setSemesterCode("HK1_CHANGED");
+        assertThrows(RuntimeException.class, () -> service.updateSemester(1L, changeCode));
+
+        SemesterRequest deactivate = new SemesterRequest();
+        deactivate.setSemesterCode("HK1_2026");
+        deactivate.setIsActive(false);
+        assertThrows(RuntimeException.class, () -> service.updateSemester(1L, deactivate));
+        assertThrows(RuntimeException.class, () -> service.deleteSemester(1L));
+    }
 }

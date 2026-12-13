@@ -87,4 +87,22 @@ class NotificationServiceImplTest {
         service.markAllAsRead(1L);
         verify(notificationRepository).saveAll(List.of(n));
     }
+
+    @Test
+    void pushRealtime_viaWebSocketWhenTemplatePresent() {
+        org.springframework.messaging.simp.SimpMessagingTemplate ws = mock(org.springframework.messaging.simp.SimpMessagingTemplate.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "messagingTemplate", ws);
+
+        User u = new User();
+        u.setId(5L);
+        when(userRepository.findById(5L)).thenReturn(Optional.of(u));
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> {
+            Notification saved = inv.getArgument(0);
+            saved.setId(99L);
+            return saved;
+        });
+
+        service.createNotification(5L, "Title", "Body", vn.edu.drl.backend.enu.NotificationType.SYSTEM, "/student/dashboard");
+        verify(ws).convertAndSend(eq("/topic/notifications/5"), any(Map.class));
+    }
 }

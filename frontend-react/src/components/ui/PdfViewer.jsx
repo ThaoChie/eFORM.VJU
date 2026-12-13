@@ -471,13 +471,13 @@ export default function PdfViewer({
     return null
   }, [studentSignature, user])
 
-  // Luôn đảm bảo sinh viên có ảnh chữ ký hiển thị trên bản in/xem trước
+  // Luôn chỉ hiển thị ảnh chữ ký thật nếu có; tuyệt đối không tự sinh chữ ký giả/mock
   const studentSigImage = useMemo(() => {
     if (effectiveStudentSig) {
-      return normalizeSignatureImage(effectiveStudentSig, user?.fullName || "Nguyễn Văn A")
+      return normalizeSignatureImage(effectiveStudentSig, "")
     }
     return null
-  }, [effectiveStudentSig, user?.fullName])
+  }, [effectiveStudentSig])
 
   // Class leader signature resolution: strictly read-only
   const effectiveClassSig = useMemo(() => {
@@ -489,10 +489,10 @@ export default function PdfViewer({
 
   const classSigImage = useMemo(() => {
     if (effectiveClassSig) {
-      return normalizeSignatureImage(effectiveClassSig, classLeaderName || "Lớp trưởng")
+      return normalizeSignatureImage(effectiveClassSig, "")
     }
     return null
-  }, [effectiveClassSig, classLeaderName])
+  }, [effectiveClassSig])
 
   // Dean signature resolution: strictly read-only
   const effectiveDeanSig = useMemo(() => {
@@ -504,10 +504,10 @@ export default function PdfViewer({
 
   const deanSigImage = useMemo(() => {
     if (effectiveDeanSig) {
-      return normalizeSignatureImage(effectiveDeanSig, deanName || "Trưởng Khoa CNTT", "#881337", "#881337")
+      return normalizeSignatureImage(effectiveDeanSig, "", "#881337", "#881337")
     }
     return null
-  }, [effectiveDeanSig, deanName])
+  }, [effectiveDeanSig])
 
   // Tự động khử màu nền giấy (trắng, xám, bóng tối) trên Canvas để chỉ giữ nét mực trong suốt
   useEffect(() => {
@@ -669,7 +669,7 @@ export default function PdfViewer({
             {!official && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none opacity-5">
                 <span className="text-6xl font-black uppercase rotate-[-30deg] tracking-widest text-slate-900">
-                  BẢN XEM TRƯỚC ĐRL
+                  BẢN XEM TRƯỚC – CHƯA CÓ GIÁ TRỊ
                 </span>
               </div>
             )}
@@ -760,7 +760,7 @@ export default function PdfViewer({
             {!official && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none opacity-5">
                 <span className="text-6xl font-black uppercase rotate-[-30deg] tracking-widest text-slate-900">
-                  BẢN XEM TRƯỚC ĐRL
+                  BẢN XEM TRƯỚC – CHƯA CÓ GIÁ TRỊ
                 </span>
               </div>
             )}

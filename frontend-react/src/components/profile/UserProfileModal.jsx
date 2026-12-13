@@ -3,13 +3,18 @@ import { toast } from "react-hot-toast"
 import { User as UserIcon, Mail, Shield, Bell, Check, BellRing, Sparkles, Building2, GraduationCap, FileCheck } from "lucide-react"
 import { useAuthStore } from "../../stores/useAuthStore"
 import { authService } from "../../services/auth-service"
-import { Button, Modal } from "../ui/Primitives"
+import { client } from "../../lib/axios/client"
+import { Button, Input, Modal, Textarea } from "../ui/Primitives"
 
 export default function UserProfileModal({ open, onClose }) {
   const user = useAuthStore((state) => state.user)
   const [reminders, setReminders] = useState(true)
   const [classUpdates, setClassUpdates] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [ticketOpen, setTicketOpen] = useState(false)
+  const [ticketField, setTicketField] = useState("")
+  const [ticketDesc, setTicketDesc] = useState("")
+  const [sendingTicket, setSendingTicket] = useState(false)
 
   useEffect(() => {
     if (user) {
@@ -46,11 +51,33 @@ export default function UserProfileModal({ open, onClose }) {
 
   const roleLabel = {
     student: "Sinh viên",
-    "class-leader": "Lớp trưởng",
-    "class-deputy": "Lớp phó / Bí thư",
+    "class-leader": "Cán bộ lớp",
     dean: "Trưởng Khoa / Ban Chủ nhiệm Khoa",
     admin: "Quản trị viên hệ thống",
   }[user.role] || user.role
+
+  const handleSubmitTicket = async (e) => {
+    e.preventDefault()
+    if (!ticketField.trim() || !ticketDesc.trim()) {
+      toast.error("Vui lòng nhập trường thông tin bị sai và lý do điều chỉnh.")
+      return
+    }
+    setSendingTicket(true)
+    try {
+      await client.post("/auth/profile-error-ticket", {
+        fieldName: ticketField.trim(),
+        description: ticketDesc.trim(),
+      })
+      toast.success("Đã gửi yêu cầu điều chỉnh thông tin tới Quản trị viên.")
+      setTicketOpen(false)
+      setTicketField("")
+      setTicketDesc("")
+    } catch (err) {
+      toast.error(err.message || "Không thể gửi yêu cầu.")
+    } finally {
+      setSendingTicket(false)
+    }
+  }
 
   return (
     <Modal
@@ -112,6 +139,45 @@ export default function UserProfileModal({ open, onClose }) {
               </div>
             )}
           </div>
+
+          <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 flex items-center justify-between gap-3">
+            <span>
+              Thông tin cá nhân được đồng bộ từ Cơ sở dữ liệu nhà trường và ở chế độ Chỉ đọc. Nếu có sai sót, vui lòng báo để Quản trị viên điều chỉnh.
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              className="text-xs shrink-0"
+              onClick={() => setTicketOpen((v) => !v)}
+            >
+              Báo sai sót thông tin
+            </Button>
+          </div>
+
+          {ticketOpen && (
+            <form onSubmit={handleSubmitTicket} className="mt-3 rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+              <div className="text-xs font-semibold text-ink">Phiếu yêu cầu điều chỉnh thông tin cá nhân</div>
+              <Input
+                value={ticketField}
+                onChange={(e) => setTicketField(e.target.value)}
+                placeholder="Trường thông tin bị sai (VD: Họ và tên, Lớp, Ngày sinh...)"
+              />
+              <Textarea
+                rows={2}
+                value={ticketDesc}
+                onChange={(e) => setTicketDesc(e.target.value)}
+                placeholder="Mô tả nội dung cần điều chỉnh và lý do..."
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" className="text-xs" onClick={() => setTicketOpen(false)}>
+                  Hủy
+                </Button>
+                <Button type="submit" variant="primary" className="text-xs" loading={sendingTicket}>
+                  Gửi yêu cầu
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
 
         {/* CÀI ĐẶT NHẬN THÔNG BÁO EMAIL (NOTIFICATION PREFERENCES) */}

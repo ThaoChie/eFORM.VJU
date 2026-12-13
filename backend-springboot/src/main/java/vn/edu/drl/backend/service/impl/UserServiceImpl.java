@@ -43,6 +43,15 @@ public class UserServiceImpl implements UserService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.camunda.bpm.engine.RuntimeService camundaRuntimeService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.service.interfaces.StorageService storageService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.SignatureHistoryRepository signatureHistoryRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.ScoreFormRepository scoreFormRepository;
+
     @Value("${app.security.default-password:}")
     private String configuredDefaultPassword;
     
@@ -90,7 +99,7 @@ public class UserServiceImpl implements UserService {
         } catch (Exception e) {
             u.setRole(Role.STUDENT);
         }
-        if ((u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY) && req.getClassId() == null) {
+        if ((u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER) && req.getClassId() == null) {
             throw new vn.edu.drl.backend.exception.BusinessException("Trường Lớp là bắt buộc.");
         }
         String initialPwd = resolveInitialPassword();
@@ -161,7 +170,7 @@ public class UserServiceImpl implements UserService {
                 u.setRole(Role.valueOf(req.getRole()));
             } catch (Exception ignored) {}
         }
-        if ((u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY) && req.getClassId() == null && u.getClassEntity() == null) {
+        if ((u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER) && req.getClassId() == null && u.getClassEntity() == null) {
             throw new vn.edu.drl.backend.exception.BusinessException("Trường Lớp là bắt buộc.");
         }
         u.setPositionTitle(req.getPositionTitle());
@@ -211,6 +220,19 @@ public class UserServiceImpl implements UserService {
     public UserResponse toggleStatus(Long id) {
         User u = repository.findById(id).orElseThrow(() -> new RuntimeException("Not found"));
         int newStatus = (u.getStatus() != null && u.getStatus() == 1) ? 0 : 1;
+        if (newStatus == 0) {
+            if (u.getRole() == Role.CLASS_LEADER) {
+                throw new vn.edu.drl.backend.exception.BusinessException("ERR-034: Không thể vô hiệu hóa: người dùng đang giữ chức Lớp trưởng/Lớp phó.");
+            }
+            if (scoreFormRepository != null) {
+                boolean hasActiveForm = scoreFormRepository.findByStudentIdOrderByCreatedAtDesc(id).stream()
+                        .anyMatch(f -> f.getStatus() != null && f.getStatus() != vn.edu.drl.backend.enu.ScoreFormStatus.DEAN_APPROVED
+                                && f.getStatus() != vn.edu.drl.backend.enu.ScoreFormStatus.EXPIRED);
+                if (hasActiveForm) {
+                    throw new vn.edu.drl.backend.exception.BusinessException("ERR-034: Không thể vô hiệu hóa: người dùng còn phiếu đang xử lý.");
+                }
+            }
+        }
         u.setStatus(newStatus);
         u.setIsActive(newStatus == 1);
         User saved = repository.save(u);
@@ -254,6 +276,7 @@ public class UserServiceImpl implements UserService {
         int invalidRows = 0;
         
         List<User> usersToSave = new ArrayList<>();
+        Map<String, String> tempPasswordsByEmail = new HashMap<>();
         DataFormatter formatter = new DataFormatter();
         Set<String> seenEmails = new HashSet<>();
         Set<String> seenUserCodes = new HashSet<>();
@@ -398,7 +421,8 @@ public class UserServiceImpl implements UserService {
                         u.setRole(Role.STUDENT);
                     }
                     String initialPwd = resolveInitialPassword();
-        u.setPasswordHash(passwordEncoder.encode(initialPwd));
+                    u.setPasswordHash(passwordEncoder.encode(initialPwd));
+                    tempPasswordsByEmail.put(email, initialPwd);
                     u.setIsFirstLogin(true);
                     u.setMustChangePassword(true);
                     
@@ -457,7 +481,8 @@ public class UserServiceImpl implements UserService {
             List<User> savedList = repository.saveAll(usersToSave);
             for (User u : savedList) {
                 try {
-                    emailService.sendAccountCreatedEmail(u, "123456");
+                    String tempPwd = tempPasswordsByEmail.getOrDefault(u.getEmail(), resolveInitialPassword());
+                    emailService.sendAccountCreatedEmail(u, tempPwd);
                 } catch (Exception ex) {
                     // Non-blocking
                 }
@@ -544,13 +569,26 @@ public class UserServiceImpl implements UserService {
                 || user.getSignatureSpecimenUrl().contains("DIGITALLY")
                 || user.getSignatureSpecimenUrl().length() < 100;
 
-        if (Boolean.TRUE.equals(user.getIsSignatureLocked()) && !isDummyOrCorrupted) {
-            throw new RuntimeException("Chữ ký điện tử đã được khóa bảo mật vĩnh viễn, không thể sửa đổi.");
+        // Chỉ cho phép thay đổi chữ ký khi chưa có chữ ký hoặc đã được Admin mở quyền còn hiệu lực
+        if (!isDummyOrCorrupted) {
+            boolean unlockedByAdmin = Boolean.FALSE.equals(user.getIsSignatureLocked())
+                    && user.getSignatureUnlockedUntil() != null
+                    && user.getSignatureUnlockedUntil().isAfter(java.time.Instant.now());
+            if (!unlockedByAdmin) {
+                if (user.getSignatureUnlockedUntil() != null && user.getSignatureUnlockedUntil().isBefore(java.time.Instant.now())) {
+                    user.setIsSignatureLocked(true);
+                    user.setSignatureUnlockedUntil(null);
+                    repository.save(user);
+                }
+                throw new vn.edu.drl.backend.exception.BusinessException(
+                    "ERR-014: Chữ ký số đã bị khóa bảo mật. Chỉ Quản trị viên mới có thể mở quyền thay đổi chữ ký."
+                );
+            }
         }
 
         boolean keepingExistingSignature = false;
         if (signatureUrl == null || signatureUrl.trim().isEmpty()) {
-            // BR-Signature: Nếu user không up ảnh mới nhưng đã có ảnh cũ hợp lệ, giữ nguyên ảnh cũ
+            // BR-08: Nếu user không up ảnh mới nhưng đã có ảnh cũ hợp lệ, giữ nguyên ảnh cũ
             if (!isDummyOrCorrupted) {
                 signatureUrl = user.getSignatureSpecimenUrl();
                 keepingExistingSignature = true;
@@ -578,17 +616,51 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        // BR-Signature: Tạo mã băm SHA-256 kèm salt ngẫu nhiên và thông tin định danh người dùng (không check trùng ảnh giữa các user)
+        String oldHash = user.getSignatureHash();
+        // BR-08: Tạo mã băm SHA-256 kèm salt ngẫu nhiên và thông tin định danh người dùng (không check trùng ảnh giữa các user)
         String salt = java.util.UUID.randomUUID().toString();
         String hashHex = computeSha256Hex(userId + ":" + salt + ":" + signatureUrl);
 
-        // 2. Persist signature and lock it
+        // NFR-SEC-04: Mã hóa và lưu bản sao lên MinIO bucket signatures (Private)
+        if (!keepingExistingSignature && storageService != null && signatureUrl.startsWith("data:")) {
+            try {
+                int commaIdx = signatureUrl.indexOf(",");
+                String base64Payload = commaIdx >= 0 ? signatureUrl.substring(commaIdx + 1).trim() : signatureUrl.trim();
+                byte[] rawBytes = java.util.Base64.getDecoder().decode(base64Payload);
+                byte[] encryptedBytes = encryptSignatureBytes(rawBytes, userId);
+                storageService.uploadBytes(encryptedBytes, "signatures", "application/octet-stream");
+            } catch (Exception ignored) {
+                // Non-blocking fallback when MinIO is unavailable in dev/unit test
+            }
+        }
+
+        // 2. Persist signature & khóa cứng chữ ký sau khi lưu (chỉ Admin mới mở lại quyền thay đổi)
         user.setSignatureSpecimenUrl(signatureUrl);
         user.setSignatureHash(hashHex);
         user.setSignatureRegisteredAt(java.time.Instant.now());
         user.setIsSignatureLocked(true);
         user.setSignatureUnlockedUntil(null);
         repository.saveAndFlush(user);
+
+        // Ghi lịch sử thay đổi chữ ký (UC-AUTH-03)
+        if (signatureHistoryRepository != null) {
+            try {
+                vn.edu.drl.backend.model.SignatureHistory hist = new vn.edu.drl.backend.model.SignatureHistory();
+                hist.setUserId(userId);
+                hist.setOldHash(oldHash);
+                hist.setNewHash(hashHex);
+                hist.setChangedById(userId);
+                hist.setChangedByName(user.getFullName());
+                signatureHistoryRepository.save(hist);
+            } catch (Exception ignored) {}
+        }
+
+        // EML-03: Gửi email thông báo thay đổi chữ ký số
+        if (oldHash != null && !oldHash.isEmpty()) {
+            try {
+                emailService.sendSignatureChangedEmail(user, hashHex.substring(0, Math.min(12, hashHex.length())) + "...");
+            } catch (Exception ignored) {}
+        }
 
         // Hoàn tất quy trình Camunda (nếu user đang có timer chờ 7 ngày)
         if (camundaRuntimeService != null) {
@@ -622,8 +694,32 @@ public class UserServiceImpl implements UserService {
         Map<String, Object> res = new HashMap<>();
         res.put("signature", user.getSignatureSpecimenUrl());
         res.put("signatureHash", hashHex);
-        res.put("isSignatureLocked", true);
+        res.put("isSignatureLocked", Boolean.TRUE.equals(user.getIsSignatureLocked()));
+        res.put("signatureRegisteredAt", user.getSignatureRegisteredAt());
         return res;
+    }
+
+    @Override
+    public List<vn.edu.drl.backend.model.SignatureHistory> getSignatureHistory(Long userId) {
+        if (signatureHistoryRepository == null || userId == null) {
+            return List.of();
+        }
+        return signatureHistoryRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    private byte[] encryptSignatureBytes(byte[] plainBytes, Long userId) throws Exception {
+        byte[] keyBytes = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("eform-vju-sig-aes-key-" + userId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        javax.crypto.spec.SecretKeySpec keySpec = new javax.crypto.spec.SecretKeySpec(keyBytes, "AES");
+        javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        byte[] iv = new byte[12];
+        new java.security.SecureRandom().nextBytes(iv);
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, keySpec, new javax.crypto.spec.GCMParameterSpec(128, iv));
+        byte[] cipherText = cipher.doFinal(plainBytes);
+        byte[] out = new byte[iv.length + cipherText.length];
+        System.arraycopy(iv, 0, out, 0, iv.length);
+        System.arraycopy(cipherText, 0, out, iv.length, cipherText.length);
+        return out;
     }
 
     @Override
@@ -670,74 +766,6 @@ public class UserServiceImpl implements UserService {
                 throw new RuntimeException(ex.getMessage());
             } catch (Exception ignored) {}
         }
-    }
-
-    private void ensureSignatureNotRegisteredByAnotherUser(Long userId, String rawSig, String processedSig, String rawHash, String processedHash) {
-        if (repository.existsSignatureByAnotherUser(userId, processedHash, processedSig)
-                || repository.existsSignatureByAnotherUser(userId, rawHash, rawSig)) {
-            throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-        }
-
-        List<User> allUsers = repository.findAll();
-        for (User other : allUsers) {
-            if (other == null || other.getId() == null || other.getId().equals(userId)) {
-                continue;
-            }
-            String otherSig = other.getSignatureSpecimenUrl();
-            String otherHash = other.getSignatureHash();
-            if (otherHash != null && !otherHash.trim().isEmpty()) {
-                if (otherHash.equalsIgnoreCase(processedHash) || otherHash.equalsIgnoreCase(rawHash)) {
-                    throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-                }
-            }
-            if (otherSig == null || otherSig.trim().isEmpty()
-                    || otherSig.contains("AAAAEAAAAB")
-                    || otherSig.contains("DIGITALLY")
-                    || otherSig.length() < 100) {
-                continue;
-            }
-            if (otherSig.equals(processedSig) || otherSig.equals(rawSig)) {
-                throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-            }
-            if (vn.edu.drl.backend.service.engine.ImageConversionUtils.areSignaturesVisuallyIdentical(processedSig, otherSig)
-                    || (!rawSig.equals(processedSig) && vn.edu.drl.backend.service.engine.ImageConversionUtils.areSignaturesVisuallyIdentical(rawSig, otherSig))) {
-                throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-            }
-        }
-
-        try {
-            List<vn.edu.drl.backend.model.SignatureLog> allLogs = signatureLogRepository.findAll();
-            for (vn.edu.drl.backend.model.SignatureLog log : allLogs) {
-                if (log == null || log.getSigner() == null || log.getSigner().getId() == null || log.getSigner().getId().equals(userId)) {
-                    continue;
-                }
-                String logHash = log.getSha256Hash();
-                if (logHash != null && !logHash.trim().isEmpty()) {
-                    if (logHash.equalsIgnoreCase(processedHash) || logHash.equalsIgnoreCase(rawHash)) {
-                        throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-                    }
-                }
-                String logSig = log.getSignatureImgUrl();
-                if (logSig == null || logSig.trim().isEmpty()
-                        || logSig.contains("AAAAEAAAAB")
-                        || logSig.contains("DIGITALLY")
-                        || logSig.contains("CONFIRMED")
-                        || logSig.length() < 100) {
-                    continue;
-                }
-                if (logSig.equals(processedSig) || logSig.equals(rawSig)) {
-                    throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-                }
-                if (vn.edu.drl.backend.service.engine.ImageConversionUtils.areSignaturesVisuallyIdentical(processedSig, logSig)
-                        || (!rawSig.equals(processedSig) && vn.edu.drl.backend.service.engine.ImageConversionUtils.areSignaturesVisuallyIdentical(rawSig, logSig))) {
-                    throw new RuntimeException("ERR-014: Ảnh đã được đăng ký bởi tài khoản khác.");
-                }
-            }
-        } catch (RuntimeException re) {
-            if (re.getMessage() != null && re.getMessage().startsWith("ERR-014")) {
-                throw re;
-            }
-        } catch (Exception ignored) {}
     }
 
     @Override

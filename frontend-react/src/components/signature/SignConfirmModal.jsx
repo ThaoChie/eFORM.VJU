@@ -10,6 +10,7 @@ export default function SignConfirmModal({
   summaryData = null,
   signatureImage = null,
   userName = "",
+  positionLabel = "",
   onClose,
   onConfirm,
   onNavigateToSignature = null,
@@ -25,7 +26,7 @@ export default function SignConfirmModal({
   }, [signatureImage])
 
   const titles = ["", "Ký và gửi duyệt", "Ký và duyệt phiếu", "Ký duyệt lô"]
-  const labels = ["", "Sinh viên", "Lớp trưởng", "Trưởng khoa"]
+  const labels = ["", "Sinh viên", positionLabel || "Lớp trưởng", "Trưởng khoa"]
   const displayName = userName || (level === 1 ? "Sinh viên" : level === 2 ? "Lớp trưởng" : "Trưởng khoa")
 
   const renderedSig = useMemo(() => {

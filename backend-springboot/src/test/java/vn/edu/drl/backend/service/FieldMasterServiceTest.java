@@ -211,10 +211,12 @@ class FieldMasterServiceTest {
         }
 
         when(fieldMasterRepository.existsByFieldCode(anyString())).thenReturn(false);
-        when(fieldMasterRepository.save(any(FieldMaster.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(fieldMasterRepository.save(any(FieldMaster.class))).thenAnswer(inv -> inv.getArgument(0));
         var file = new org.springframework.mock.web.MockMultipartFile("file", "fields.xlsx", "application/octet-stream", excelBytes);
         var res = fieldMasterService.importFromExcel(file, false);
         assertEquals(1, res.get("validRows"));
         assertEquals(3, res.get("invalidRows"));
+        // VAL-ADM06-03: Block entire file when any row has error
+        verify(fieldMasterRepository, never()).save(any(FieldMaster.class));
     }
 }

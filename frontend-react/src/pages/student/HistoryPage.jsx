@@ -213,9 +213,9 @@ export default function HistoryPage() {
                     )}
                   </IconButton>
                   <IconButton
-                    label="Tải / In PDF"
+                    label={r.status === "DEAN_APPROVED" ? "Tải / In PDF chính thức" : "Chưa hoàn tất ký (ERR-046)"}
                     onClick={() => handleDownloadPdf(r)}
-                    disabled={loadingFormId === r.id}
+                    disabled={loadingFormId === r.id || r.status !== "DEAN_APPROVED"}
                   >
                     <Download className="size-4" />
                   </IconButton>
@@ -262,7 +262,7 @@ export default function HistoryPage() {
             }}
             semesterName={selectedForm.semesterName}
             academicYear="2026 - 2027"
-            official={selectedForm.status === "DEAN_APPROVED" || selectedForm.status === "CLASS_APPROVED"}
+            official={selectedForm.status === "DEAN_APPROVED"}
             scores={scoresMap}
             classScores={classScoresMap}
             studentTotal={selectedForm.studentTotal}

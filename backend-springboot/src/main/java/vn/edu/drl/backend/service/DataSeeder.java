@@ -169,17 +169,14 @@ public class DataSeeder implements CommandLineRunner {
                         u.setUserCode("ADMIN01");
                         changed = true;
                     } else if (u.getRole() == Role.CLASS_LEADER) {
-                        u.setUserCode("LT2026001");
-                        changed = true;
-                    } else if (u.getRole() == Role.CLASS_DEPUTY) {
-                        u.setUserCode("LP2026001");
+                        u.setUserCode("Lớp phó".equalsIgnoreCase(u.getPositionTitle()) ? "LP2026001" : "LT2026001");
                         changed = true;
                     } else if (u.getRole() == Role.STUDENT) {
                         u.setUserCode("SV2026001");
                         changed = true;
                     }
                 }
-                if (u.getClassEntity() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY)) {
+                if (u.getClassEntity() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER)) {
                     u.setClassEntity(defaultClass);
                     changed = true;
                 }
@@ -187,7 +184,7 @@ public class DataSeeder implements CommandLineRunner {
                     u.setDepartment(defaultDept);
                     changed = true;
                 }
-                if (u.getDob() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER || u.getRole() == Role.CLASS_DEPUTY)) {
+                if (u.getDob() == null && (u.getRole() == Role.STUDENT || u.getRole() == Role.CLASS_LEADER)) {
                     u.setDob(LocalDate.of(2004, 9, 15));
                     changed = true;
                 }

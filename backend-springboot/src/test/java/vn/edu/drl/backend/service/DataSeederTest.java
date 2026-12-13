@@ -80,7 +80,7 @@ class DataSeederTest {
         User u2 = new User(); u2.setId(11L); u2.setRole(vn.edu.drl.backend.enu.Role.CLASS_LEADER);
         User u3 = new User(); u3.setId(12L); u3.setRole(vn.edu.drl.backend.enu.Role.DEAN);
         User u4 = new User(); u4.setId(13L); u4.setRole(vn.edu.drl.backend.enu.Role.ADMIN);
-        User u5 = new User(); u5.setId(14L); u5.setRole(vn.edu.drl.backend.enu.Role.CLASS_DEPUTY);
+        User u5 = new User(); u5.setId(14L); u5.setRole(vn.edu.drl.backend.enu.Role.CLASS_LEADER); u5.setPositionTitle("Lớp phó");
 
         vn.edu.drl.backend.model.ScoreForm submittedForm = new vn.edu.drl.backend.model.ScoreForm();
         submittedForm.setStatus(vn.edu.drl.backend.enu.ScoreFormStatus.SUBMITTED);

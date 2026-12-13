@@ -16,7 +16,7 @@ public class JwtUtil {
     @Value("${jwt.secret:defaultSecretKeyForDevelopmentMustBeLongEnoughToWorkProperly123456}")
     private String secret;
 
-    @Value("${jwt.expiration:86400000}")
+    @Value("${jwt.expirationMs:28800000}")
     private long expiration;
 
     private SecretKey getSigningKey() {

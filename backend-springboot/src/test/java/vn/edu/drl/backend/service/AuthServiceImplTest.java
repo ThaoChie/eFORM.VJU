@@ -157,4 +157,26 @@ class AuthServiceImplTest {
         service.updateNotificationPreferences(1L, prefReq);
         assertFalse(activeUser.getEmailRemindersEnabled());
     }
+
+    @Test
+    void reportProfileError_andCompleteProfile_success() {
+        vn.edu.drl.backend.dao.ProfileErrorTicketRepository ticketRepo = mock(vn.edu.drl.backend.dao.ProfileErrorTicketRepository.class);
+        vn.edu.drl.backend.service.interfaces.NotificationService notifSvc = mock(vn.edu.drl.backend.service.interfaces.NotificationService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "profileErrorTicketRepository", ticketRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "notificationService", notifSvc);
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(activeUser));
+        when(userRepository.findByRole(Role.ADMIN)).thenReturn(java.util.List.of());
+
+        assertThrows(BusinessException.class, () -> service.reportProfileError(1L, "", "desc", null));
+        service.reportProfileError(1L, "Họ và tên", "Sai chính tả", null);
+        verify(ticketRepo).save(any());
+        verify(notifSvc).createBatchNotifications(any(), any(), any(), any(), any());
+
+        activeUser.setFullName("");
+        activeUser.setDob(null);
+        service.completeProfile(1L, "Nguyễn Văn B", "2004-05-10");
+        assertEquals("Nguyễn Văn B", activeUser.getFullName());
+        assertEquals(java.time.LocalDate.of(2004, 5, 10), activeUser.getDob());
+    }
 }

@@ -79,7 +79,6 @@ class ClassServiceImplTest {
         when(userRepo.findFirstByDepartmentIdAndRole(1L, Role.DEAN)).thenReturn(Optional.of(dean));
         when(userRepo.countByClassEntityId(10L)).thenReturn(0L);
         when(userRepo.findByClassEntityIdAndRole(10L, Role.CLASS_LEADER)).thenReturn(List.of(leader));
-        when(userRepo.findByClassEntityIdAndRole(10L, Role.CLASS_DEPUTY)).thenReturn(List.of());
 
         List<ClassResponse> all = service.findAll();
         assertEquals(1, all.size());
@@ -107,9 +106,8 @@ class ClassServiceImplTest {
         req.setMajorId(null);
         req.setDeptId(1L);
         when(deptRepo.findById(1L)).thenReturn(Optional.of(dept));
-        when(userRepo.findByClassEntityIdAndRole(anyLong(), eq(Role.CLASS_LEADER))).thenReturn(List.of(leader));
-        User oldDeputy = new User(); oldDeputy.setId(99L);
-        when(userRepo.findByClassEntityIdAndRole(anyLong(), eq(Role.CLASS_DEPUTY))).thenReturn(List.of(oldDeputy));
+        User oldDeputy = new User(); oldDeputy.setId(99L); oldDeputy.setPositionTitle("Lớp phó");
+        when(userRepo.findByClassEntityIdAndRole(anyLong(), eq(Role.CLASS_LEADER))).thenReturn(List.of(leader, oldDeputy));
         req.setLeaderIds(List.of());
         req.setDeputyIds(List.of(6L));
         assertEquals("Updated", service.update(10L, req).getClassName());

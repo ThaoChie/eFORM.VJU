@@ -282,9 +282,24 @@ public class EditorServiceImpl implements EditorService {
     @Transactional
     public String uploadProof(Long userId, Long semesterId, MultipartFile file) throws Exception {
         getFormForEdit(userId, semesterId);
+        if (file == null || file.isEmpty()) {
+            throw new RuntimeException("ERR-021: File minh chứng trống.");
+        }
+        if (file.getSize() > 10L * 1024 * 1024) {
+            throw new RuntimeException("ERR-021: Chỉ chấp nhận JPG, PNG, PDF, XLSX; tối đa 10 MB mỗi file.");
+        }
         String contentType = file.getContentType();
-        if (contentType == null || (!contentType.startsWith("image/") && !contentType.equals("application/pdf"))) {
-            throw new RuntimeException("Invalid file type");
+        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
+        boolean validType = contentType != null && (
+                contentType.startsWith("image/")
+                || contentType.equals("application/pdf")
+                || contentType.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                || contentType.equals("application/vnd.ms-excel")
+                || filename.endsWith(".xlsx")
+                || filename.endsWith(".xls")
+        );
+        if (!validType) {
+            throw new RuntimeException("ERR-021: Chỉ chấp nhận JPG, PNG, PDF, XLSX; tối đa 10 MB mỗi file.");
         }
         return storageService.uploadFile(file, "proofs");
     }
@@ -359,6 +374,9 @@ public class EditorServiceImpl implements EditorService {
         if (student != null && student.getClassEntity() != null) {
             List<User> leaders = userRepository.findByClassEntityIdAndRole(student.getClassEntity().getId(), Role.CLASS_LEADER);
             for (User leader : leaders) {
+                if (leader.getId() != null && leader.getId().equals(userId)) {
+                    continue;
+                }
                 notificationService.createNotification(
                     leader.getId(), 
                     "Phiếu rèn luyện mới", 
@@ -375,8 +393,8 @@ public class EditorServiceImpl implements EditorService {
         ScoreForm form = scoreFormRepository.findByStudentIdAndSemesterId(userId, semesterId)
                 .orElseThrow(() -> new RuntimeException("Form not found"));
 
-        if (form.getStatus() != ScoreFormStatus.DRAFT) {
-            throw new RuntimeException("Only DRAFT form can be canceled");
+        if (form.getStatus() != ScoreFormStatus.DRAFT && form.getStatus() != ScoreFormStatus.REJECTED) {
+            throw new RuntimeException("ERR-024: Chỉ được hủy phiếu ở trạng thái Soạn thảo hoặc Đã chuyển trả.");
         }
         
         scoreFormDetailRepository.deleteByScoreFormId(form.getId());
@@ -526,13 +544,11 @@ public class EditorServiceImpl implements EditorService {
         if ((response.getStudentSignature() == null || response.getStudentSignature().trim().isEmpty()) && form.getStudent() != null) {
             response.setStudentSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(form.getStudent().getSignatureSpecimenUrl()));
         }
-        if (form.getStatus() == ScoreFormStatus.DEAN_APPROVED && (response.getDeanSignature() == null || response.getDeanSignature().trim().isEmpty())) {
-            String dName = (response.getDeanName() != null && !response.getDeanName().trim().isEmpty()) ? response.getDeanName() : "Trưởng Khoa CNTT";
-            response.setDeanSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.generateSpecimenPngBase64(
-                dName,
-                "Trưởng Khoa",
-                new java.awt.Color(136, 19, 55)
-            ));
+        if (form.getStatus() == ScoreFormStatus.SUBMITTED || form.getStatus() == ScoreFormStatus.DRAFT) {
+            response.setClassSignature(null);
+            response.setDeanSignature(null);
+        } else if (form.getStatus() == ScoreFormStatus.CLASS_APPROVED) {
+            response.setDeanSignature(null);
         }
 
         if (form.getStatus() == ScoreFormStatus.REJECTED) {
@@ -552,7 +568,7 @@ public class EditorServiceImpl implements EditorService {
                     Role r = log.getUser().getRole();
                     if (r == Role.DEAN) {
                         response.setRejectedBy("Khoa / Ban Đánh giá (" + log.getUser().getFullName() + ")");
-                    } else if (r == Role.CLASS_LEADER || r == Role.CLASS_DEPUTY) {
+                    } else if (r == Role.CLASS_LEADER) {
                         response.setRejectedBy("Ban cán sự Lớp (" + log.getUser().getFullName() + ")");
                     } else {
                         response.setRejectedBy(log.getUser().getFullName());
