@@ -102,10 +102,20 @@ public class FormVersionServiceImpl implements FormVersionService {
         }
         formVersion.setVersionNo(versionNo);
 
+        if (formVersionRepository.existsByFormCodeAndVersionNo(request.getFormCode(), versionNo)) {
+            throw new vn.edu.drl.backend.exception.BusinessException(
+                    "ERR-031 / VAL-ADM07-01: Phiên bản \"" + versionNo + "\" của biểu mẫu \"" + request.getFormCode() + "\" đã tồn tại.");
+        }
+
         if (targetStatus == FormVersionStatus.ACTIVE) {
+            validateTotalScore100(formVersion);
             Optional<FormVersion> currentActive = formVersionRepository.findByFormCodeAndSemesterIdAndStatus(
                     request.getFormCode(), semester.getId(), FormVersionStatus.ACTIVE);
             currentActive.ifPresent(active -> {
+                long pendingCount = scoreFormRepository.countUnfinishedByFormVersionId(active.getId());
+                if (pendingCount > 0) {
+                    throw new RuntimeException("409: Không thể thay thế phiên bản đang có " + pendingCount + " phiếu ĐRL chưa hoàn tất.");
+                }
                 active.setStatus(FormVersionStatus.INACTIVE);
                 formVersionRepository.save(active);
             });
@@ -142,9 +152,19 @@ public class FormVersionServiceImpl implements FormVersionService {
             return mapToResponse(formVersionRepository.save(clone));
         }
 
-        if (request.getFormCode() != null && !request.getFormCode().trim().isEmpty()) {
-            formVersion.setFormCode(request.getFormCode());
+        String nextFormCode = (request.getFormCode() != null && !request.getFormCode().trim().isEmpty())
+                ? request.getFormCode().trim()
+                : formVersion.getFormCode();
+        String nextVersionNo = (request.getVersionNo() != null && !request.getVersionNo().trim().isEmpty())
+                ? request.getVersionNo().trim()
+                : formVersion.getVersionNo();
+        if (formVersionRepository.existsByFormCodeAndVersionNoAndIdNot(nextFormCode, nextVersionNo, id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException(
+                    "ERR-031 / VAL-ADM07-01: Phiên bản \"" + nextVersionNo + "\" của biểu mẫu \"" + nextFormCode + "\" đã tồn tại.");
         }
+
+        formVersion.setFormCode(nextFormCode);
+        formVersion.setVersionNo(nextVersionNo);
         if (request.getFormName() != null && !request.getFormName().trim().isEmpty()) {
             formVersion.setFormName(request.getFormName());
         }
@@ -172,27 +192,34 @@ public class FormVersionServiceImpl implements FormVersionService {
             return mapToResponse(formVersion);
         }
 
-        // Validate total max_score = 100 for the semester criteria
-        List<Criteria> criteriaList = criteriaRepository.findBySemesterId(formVersion.getSemester().getId());
-        BigDecimal totalScore = criteriaList.stream()
-                .map(Criteria::getMaxScore)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        
-        if (totalScore.compareTo(new BigDecimal("100")) != 0) {
-            throw new RuntimeException("Tổng điểm tối đa của các tiêu chí trong học kỳ phải đạt đúng 100 điểm. Hiện tại: " + totalScore);
-        }
+        validateTotalScore100(formVersion);
 
         // Deactivate current active form for same code and semester
         Optional<FormVersion> currentActive = formVersionRepository.findByFormCodeAndSemesterIdAndStatus(
                 formVersion.getFormCode(), formVersion.getSemester().getId(), FormVersionStatus.ACTIVE);
         
         currentActive.ifPresent(active -> {
+            long pendingCount = scoreFormRepository.countUnfinishedByFormVersionId(active.getId());
+            if (pendingCount > 0) {
+                throw new RuntimeException("409: Không thể thay thế phiên bản đang có " + pendingCount + " phiếu ĐRL chưa hoàn tất.");
+            }
             active.setStatus(FormVersionStatus.INACTIVE);
             formVersionRepository.save(active);
         });
 
         formVersion.setStatus(FormVersionStatus.ACTIVE);
         return mapToResponse(formVersionRepository.save(formVersion));
+    }
+
+    private void validateTotalScore100(FormVersion formVersion) {
+        List<Criteria> criteriaList = criteriaRepository.findBySemesterId(formVersion.getSemester().getId());
+        BigDecimal totalScore = criteriaList.stream()
+                .map(Criteria::getMaxScore)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (totalScore.compareTo(new BigDecimal("100")) != 0) {
+            throw new RuntimeException("ERR-040: Tổng điểm tối đa của các tiêu chí trong học kỳ phải đạt đúng 100 điểm. Hiện tại: " + totalScore);
+        }
     }
 
     @Transactional
