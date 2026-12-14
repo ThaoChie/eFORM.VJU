@@ -13,6 +13,7 @@ public class DeanBatchResponse {
     private Long id;
     private String classCode;
     private String className;
+    private String academicCohort;
     private Long size;
     private Long pending;
     private Long done;

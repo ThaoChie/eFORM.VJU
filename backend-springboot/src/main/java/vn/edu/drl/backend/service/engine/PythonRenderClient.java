@@ -18,9 +18,28 @@ public class PythonRenderClient {
 
     public PythonRenderClient(
             RestTemplate restTemplate,
-            @Value("${python.parser.url:http://localhost:8000/render}") String renderUrl) {
+            @Value("${render-service.url:${python.parser.url:http://localhost:8000/render}}") String renderUrl) {
         this.restTemplate = restTemplate;
         this.renderUrl = renderUrl;
+    }
+
+    public byte[] renderPdfStrict(Map<String, Object> data) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(data, headers);
+
+        try {
+            ResponseEntity<byte[]> response = restTemplate.postForEntity(renderUrl, request, byte[].class);
+            byte[] body = response.getBody();
+            if (body == null || body.length == 0) {
+                throw new RuntimeException("ERR-049: Dịch vụ kết xuất phôi Word trả về dữ liệu trống.");
+            }
+            return body;
+        } catch (Exception e) {
+            throw new vn.edu.drl.backend.exception.BusinessException(
+                    "ERR-049: Không thể kết xuất bản xem trước từ phôi Word (" + e.getMessage() + ")."
+            );
+        }
     }
 
     public byte[] renderPdf(Map<String, Object> data) {

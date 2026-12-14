@@ -27,7 +27,8 @@ export default function PendingListPage() {
     REJECTED: "Bị từ chối",
     SUBMITTED: "Chờ lớp duyệt",
     CLASS_APPROVED: "Chờ khoa duyệt",
-    FACULTY_APPROVED: "Đã duyệt",
+    DEAN_APPROVED: "Khoa đã duyệt",
+    FACULTY_APPROVED: "Khoa đã duyệt",
   }
 
   const isProcessing = status === "DRAFT" || status === "REJECTED"

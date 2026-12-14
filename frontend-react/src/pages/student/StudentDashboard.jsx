@@ -14,6 +14,7 @@ export default function StudentDashboard() {
   const user = useAuthStore((state) => state.user)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [notifFilter, setNotifFilter] = useState("ALL") // "ALL" | "UNREAD"
 
   useEffect(() => {
     const fetchStudentDashboard = async () => {
@@ -44,6 +45,11 @@ export default function StudentDashboard() {
   const canCompose = data?.canCompose ?? (semester?.periodStatus === "DANG_MO" && !semester?.isExpired && !semester?.isLocked)
 
   const notifications = data?.notifications || []
+  const unreadCount = notifications.filter((n) => !n.read).length
+  const filteredNotifications = (notifFilter === "UNREAD"
+    ? notifications.filter((n) => !n.read)
+    : notifications
+  ).slice(0, 10)
 
   return (
     <>
@@ -196,22 +202,52 @@ export default function StudentDashboard() {
       </div>
 
       <Card className="mt-4 p-5">
-        <div className="mb-3 flex items-center justify-between border-b border-line pb-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
           <div className="flex items-center gap-2">
             <h2 className="font-bold text-slate-800 text-base">Thông báo công việc</h2>
-            {notifications.filter((n) => !n.read).length > 0 && (
+            {unreadCount > 0 && (
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand">
-                {notifications.filter((n) => !n.read).length} mới
+                {unreadCount} mới
               </span>
             )}
           </div>
-          <span className="text-xs text-muted font-medium">{notifications.length} thông báo</span>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setNotifFilter("ALL")}
+                className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
+                  notifFilter === "ALL"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotifFilter("UNREAD")}
+                className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
+                  notifFilter === "UNREAD"
+                    ? "bg-white text-brand shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Chưa đọc ({unreadCount})
+              </button>
+            </div>
+            <span className="text-xs text-muted font-medium">
+              Hiển thị {filteredNotifications.length}/{notifications.length}
+            </span>
+          </div>
         </div>
         <div className="divide-y divide-slate-100">
-          {notifications.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted">Không có thông báo mới.</p>
+          {filteredNotifications.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted">
+              {notifFilter === "UNREAD" ? "Không có thông báo chưa đọc." : "Không có thông báo mới."}
+            </p>
           ) : (
-            notifications.slice(0, 5).map((item) => {
+            filteredNotifications.map((item) => {
               const title = item.title || item.text || "Thông báo hệ thống"
               const content = item.content || (item.title ? item.text : "")
               const time = item.time ? (item.time.includes("T") ? new Date(item.time).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : item.time) : "Vừa xong"

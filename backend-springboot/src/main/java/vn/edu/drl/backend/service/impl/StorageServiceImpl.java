@@ -88,4 +88,14 @@ public class StorageServiceImpl implements StorageService {
             return stream.readAllBytes();
         }
     }
+
+    @Override
+    public void deleteFile(String bucketName, String objectName) throws Exception {
+        if (objectName == null || objectName.trim().isEmpty()) return;
+        minioClient.removeObject(
+            io.minio.RemoveObjectArgs.builder()
+                .bucket(bucketName)
+                .object(objectName)
+                .build());
+    }
 }

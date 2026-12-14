@@ -66,6 +66,7 @@ public class ReportController {
     }
 
     @GetMapping("/forms/{id}/proofs")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEAN', 'CLASS_LEADER', 'STUDENT')")
     public ResponseEntity<InputStreamResource> exportProofsZip(@PathVariable Long id) {
         InputStreamResource in = reportService.exportProofsZip(id);
         HttpHeaders headers = new HttpHeaders();
@@ -78,6 +79,7 @@ public class ReportController {
     }
 
     @GetMapping("/forms/{id}/pdf")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DEAN', 'CLASS_LEADER', 'STUDENT')")
     public ApiResponse<String> getSignedPdfUrl(@PathVariable Long id) {
         return ApiResponse.success(reportService.getSignedPdfUrl(id));
     }

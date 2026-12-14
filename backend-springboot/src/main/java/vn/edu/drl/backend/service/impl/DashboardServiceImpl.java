@@ -370,7 +370,11 @@ public class DashboardServiceImpl implements DashboardService {
         boolean isLeader = user.getRole() == Role.CLASS_LEADER;
         long pendingReviews = 0;
         if (isLeader && user.getClassEntity() != null) {
-            pendingReviews = scoreFormRepository.countByStatusAndStudentClassEntityId(ScoreFormStatus.SUBMITTED, user.getClassEntity().getId());
+            pendingReviews = scoreFormRepository.countByStatusAndStudentClassEntityIdAndStudentIdNot(
+                    ScoreFormStatus.SUBMITTED,
+                    user.getClassEntity().getId(),
+                    userId
+            );
         }
 
         EvaluationPeriod activePeriod = evaluationPeriodRepository.findFirstByStatusOrderByCreatedAtDesc(EvaluationPeriodStatus.DANG_MO).orElse(null);
@@ -487,8 +491,8 @@ public class DashboardServiceImpl implements DashboardService {
             }
         }
 
-        // Recent Notifications
-        List<Notification> notifs = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 5)).getContent();
+        // Recent Notifications (lấy tối đa 20 để hỗ trợ lọc Chưa đọc / Tất cả tối đa 10 mục)
+        List<Notification> notifs = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 20)).getContent();
         List<StudentDashboardResponse.NotificationDto> notifDtos = notifs.stream()
                 .map(n -> StudentDashboardResponse.NotificationDto.builder()
                         .id(n.getId())

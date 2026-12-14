@@ -49,15 +49,22 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
         }
 
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
+        Long deanDeptId = deanUser.getDepartment() != null ? deanUser.getDepartment().getId() : null;
+        Long studentDeptId = (form.getStudent() != null && form.getStudent().getDepartment() != null)
+                ? form.getStudent().getDepartment().getId()
+                : null;
+        if (deanDeptId == null || !deanDeptId.equals(studentDeptId)) {
+            throw new org.springframework.security.access.AccessDeniedException("ERR-006: Không có quyền ký duyệt phiếu của khoa khác.");
+        }
         if (form.getIsLocked()) throw new RuntimeException("409 FORM_LOCKED");
         if (form.getStatus() != ScoreFormStatus.CLASS_APPROVED) throw new RuntimeException("422 INVALID_TRANSITION");
 
-        List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormId(formId);
-        BigDecimal finalTotal = BigDecimal.ZERO;
-        for (ScoreFormDetail d : details) {
-            BigDecimal score = d.getClassScore() != null ? d.getClassScore() : (d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO);
-            finalTotal = finalTotal.add(score);
-        }
+        List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormIdWithCriteria(formId);
+        BigDecimal finalTotal = vn.edu.drl.backend.service.engine.ScoreCalculationEngine.calculateClampedTotal(
+                form.getFormVersion(),
+                details,
+                d -> d.getClassScore() != null ? d.getClassScore() : (d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO)
+        );
         form.setFinalTotal(finalTotal);
 
         // 1. Render PDF
@@ -67,22 +74,29 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
         data.put("className", form.getStudent().getClassEntity() != null ? form.getStudent().getClassEntity().getClassName() : "");
         data.put("totalScore", finalTotal);
         // Map more fields...
-        byte[] pdfBytes = renderClient.renderPdf(data);
+        byte[] pdfBytes = renderClient.renderPdfStrict(data);
 
-        // 2. Insert signatures
+        // 2. Insert signatures (chỉ lấy chữ ký chưa bị thu hồi)
         List<SignatureLog> sigLogs = signatureLogRepository.findByScoreFormId(formId);
         byte[] studentSignature = null;
         byte[] classLeaderSignature = null;
         for (SignatureLog log : sigLogs) {
+            if (Boolean.TRUE.equals(log.getIsRevoked()) || log.getSignatureImgUrl() == null || log.getSignatureImgUrl().isBlank()) {
+                continue;
+            }
             if (log.getSignOrder() != null && log.getSignOrder() == 1) {
                 try {
                     studentSignature = Base64.getDecoder().decode(log.getSignatureImgUrl().contains(",") ? log.getSignatureImgUrl().split(",")[1] : log.getSignatureImgUrl());
-                } catch (Exception e) {}
+                } catch (Exception e) {
+                    throw new vn.edu.drl.backend.exception.BusinessException("ERR-030: Lỗi giải mã chữ ký sinh viên: " + e.getMessage());
+                }
             }
             if (log.getSignOrder() != null && log.getSignOrder() == 2) {
                 try {
                     classLeaderSignature = Base64.getDecoder().decode(log.getSignatureImgUrl().contains(",") ? log.getSignatureImgUrl().split(",")[1] : log.getSignatureImgUrl());
-                } catch (Exception e) {}
+                } catch (Exception e) {
+                    throw new vn.edu.drl.backend.exception.BusinessException("ERR-030: Lỗi giải mã chữ ký cán bộ lớp: " + e.getMessage());
+                }
             }
         }
         
@@ -139,10 +153,10 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
                 );
             }
         } catch (Exception e) {
-            // Ignore signature decode error for robustness or log it
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-030: Lỗi giải mã/chèn ảnh chữ ký Trưởng khoa: " + e.getMessage());
         }
 
-        // 3. Đóng dấu số PAdES chuẩn quốc tế (Lớp 2: Mật mã PKCS#7 / Adobe Acrobat Mộc Xanh)
+        // 3. Đóng dấu số PAdES chuẩn quốc tế (Lớp 2: Mật mã PKCS#7 / Adobe Acrobat Mộc Xanh) & Khóa tài liệu
         try {
             pdfBytes = padesSignatureEngine.signPdf(
                 pdfBytes,
@@ -150,8 +164,9 @@ public class WorkflowBatchHelperServiceImpl implements WorkflowBatchHelperServic
                 "Trường Đại học Việt Nhật (VJU) - ĐHQGHN",
                 "Trường Đại học Việt Nhật - " + (deanUser != null ? deanUser.getFullName() : "Trưởng Khoa")
             );
+            pdfBytes = lockEngine.lockPdf(pdfBytes);
         } catch (Exception e) {
-            System.err.println("PAdES signing notice: " + e.getMessage());
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-030: Lỗi ký số PAdES / khóa PDF: " + e.getMessage());
         }
 
         // 4. Hash PDF toàn vẹn (Lớp tra cứu Portal & Quét mã QR)

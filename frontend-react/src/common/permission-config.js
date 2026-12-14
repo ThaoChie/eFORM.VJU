@@ -71,7 +71,6 @@ export const menus = {
           label: "Duyệt phiếu khoa",
           path: "/dean/batches",
           icon: FileStack,
-          badge: 3,
         },
         {
           label: "Báo cáo khoa",

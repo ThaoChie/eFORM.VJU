@@ -16,4 +16,5 @@ public interface StorageService {
     String uploadBytes(byte[] bytes, String bucketName, String contentType) throws Exception;
     String getPresignedUrl(String bucketName, String objectName) throws Exception;
     byte[] getFileBytes(String bucketName, String objectName) throws Exception;
+    default void deleteFile(String bucketName, String objectName) throws Exception {}
 }

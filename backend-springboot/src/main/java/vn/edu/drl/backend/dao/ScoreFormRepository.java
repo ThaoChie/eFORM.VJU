@@ -47,6 +47,7 @@ public interface ScoreFormRepository extends JpaRepository<ScoreForm, Long> {
     long countByStatusIn(java.util.Collection<vn.edu.drl.backend.enu.ScoreFormStatus> statuses);
     long countByStatusAndStudentDepartmentId(vn.edu.drl.backend.enu.ScoreFormStatus status, Long deptId);
     long countByStatusAndStudentClassEntityId(vn.edu.drl.backend.enu.ScoreFormStatus status, Long classId);
+    long countByStatusAndStudentClassEntityIdAndStudentIdNot(vn.edu.drl.backend.enu.ScoreFormStatus status, Long classId, Long studentId);
     long countByStudentClassEntityId(Long classId);
     long countByStatusInAndStudentClassEntityId(java.util.Collection<vn.edu.drl.backend.enu.ScoreFormStatus> statuses, Long classId);
 

@@ -45,6 +45,7 @@ public class EditorServiceImpl implements EditorService {
     private final SignatureLogRepository signatureLogRepository;
     private final NotificationService notificationService;
     private final EvaluationPeriodRepository evaluationPeriodRepository;
+    private final vn.edu.drl.backend.service.engine.PythonRenderClient pythonRenderClient;
 
     @Transactional(readOnly = true)
     public EditorFormResponse getMyFormById(Long userId, Long formId) {
@@ -271,10 +272,12 @@ public class EditorServiceImpl implements EditorService {
             }
         }
 
-        BigDecimal total = details.stream()
-            .map(d -> d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-            
+        BigDecimal total = vn.edu.drl.backend.service.engine.ScoreCalculationEngine.calculateClampedTotal(
+                form.getFormVersion(),
+                details,
+                ScoreFormDetail::getStudentScore
+        );
+
         form.setStudentTotal(total);
         scoreFormRepository.save(form);
     }
@@ -290,18 +293,35 @@ public class EditorServiceImpl implements EditorService {
         }
         String contentType = file.getContentType();
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
-        boolean validType = contentType != null && (
-                contentType.startsWith("image/")
-                || contentType.equals("application/pdf")
-                || contentType.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                || contentType.equals("application/vnd.ms-excel")
-                || filename.endsWith(".xlsx")
-                || filename.endsWith(".xls")
+        boolean validExtension = filename.endsWith(".jpg")
+                || filename.endsWith(".jpeg")
+                || filename.endsWith(".png")
+                || filename.endsWith(".pdf")
+                || filename.endsWith(".xlsx");
+        boolean validMime = contentType != null && (
+                contentType.equalsIgnoreCase("image/jpeg")
+                || contentType.equalsIgnoreCase("image/jpg")
+                || contentType.equalsIgnoreCase("image/png")
+                || contentType.equalsIgnoreCase("application/pdf")
+                || contentType.equalsIgnoreCase("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         );
-        if (!validType) {
+        if (!validExtension && !validMime) {
             throw new RuntimeException("ERR-021: Chỉ chấp nhận JPG, PNG, PDF, XLSX; tối đa 10 MB mỗi file.");
         }
         return storageService.uploadFile(file, "proofs");
+    }
+
+    private boolean isValidSignatureImage(String sig) {
+        if (sig == null) return false;
+        String trimmed = sig.trim();
+        if (trimmed.isEmpty()) return false;
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        if (upper.contains("CONFIRMED") || upper.contains("DIGITALLY")) return false;
+        if (trimmed.startsWith("data:image/")) {
+            int base64Idx = trimmed.indexOf(";base64,");
+            return base64Idx > 0 && trimmed.length() > base64Idx + 8;
+        }
+        return trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("/uploads/");
     }
 
     @Transactional
@@ -331,28 +351,31 @@ public class EditorServiceImpl implements EditorService {
         }
 
         List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormIdWithCriteria(form.getId());
-        BigDecimal total = BigDecimal.ZERO;
         for (ScoreFormDetail d : details) {
             BigDecimal score = d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO;
             if (Boolean.TRUE.equals(d.getCriteria().getRequiresProof()) && score.compareTo(BigDecimal.ZERO) > 0 && 
                (d.getProofUrl() == null || d.getProofUrl().isEmpty())) {
                 throw new RuntimeException("Missing proof for criteria " + d.getCriteria().getCriteriaCode());
             }
-            total = total.add(score);
         }
 
-        if (total.compareTo(new BigDecimal("100")) > 0) {
-            throw new RuntimeException("Total score exceeded 100");
-        }
+        BigDecimal total = vn.edu.drl.backend.service.engine.ScoreCalculationEngine.calculateClampedTotal(
+                form.getFormVersion(),
+                details,
+                ScoreFormDetail::getStudentScore
+        );
 
         form.setStudentTotal(total);
         
         User student = userRepository.findById(userId).orElse(null);
-        String signatureImg = request.getSignatureBase64();
-        if ((signatureImg == null || signatureImg.trim().isEmpty() || signatureImg.contains("CONFIRMED") || signatureImg.contains("DIGITALLY")) && student != null) {
+        String signatureImg = request != null ? request.getSignatureBase64() : null;
+        if (!isValidSignatureImage(signatureImg) && student != null) {
             signatureImg = student.getSignatureSpecimenUrl();
         }
-        if (student != null && student.getSignatureSpecimenUrl() == null && signatureImg != null && (signatureImg.startsWith("data:image") || signatureImg.startsWith("http"))) {
+        if (!isValidSignatureImage(signatureImg)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-015: Tài khoản chưa đăng ký ảnh chữ ký hợp lệ. Vui lòng thiết lập chữ ký trước khi nộp phiếu.");
+        }
+        if (student != null && !isValidSignatureImage(student.getSignatureSpecimenUrl())) {
             student.setSignatureSpecimenUrl(signatureImg);
             userRepository.save(student);
         }
@@ -396,9 +419,108 @@ public class EditorServiceImpl implements EditorService {
         if (form.getStatus() != ScoreFormStatus.DRAFT && form.getStatus() != ScoreFormStatus.REJECTED) {
             throw new RuntimeException("ERR-024: Chỉ được hủy phiếu ở trạng thái Soạn thảo hoặc Đã chuyển trả.");
         }
-        
+
+        // Xóa toàn bộ file minh chứng vật lý trên kho lưu trữ (MinIO/S3/Local)
+        List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormId(form.getId());
+        for (ScoreFormDetail detail : details) {
+            deleteProofFilesFromStorage(detail.getProofUrl());
+        }
+
+        signatureLogRepository.deleteByScoreFormId(form.getId());
+        auditLogRepository.deleteByScoreFormId(form.getId());
         scoreFormDetailRepository.deleteByScoreFormId(form.getId());
         scoreFormRepository.delete(form);
+    }
+
+    private void deleteProofFilesFromStorage(String proofUrl) {
+        if (proofUrl == null || proofUrl.trim().isEmpty()) return;
+        String trimmed = proofUrl.trim();
+        java.util.List<String> urls = new java.util.ArrayList<>();
+
+        if (trimmed.startsWith("[")) {
+            try {
+                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                com.fasterxml.jackson.databind.JsonNode arr = mapper.readTree(trimmed);
+                if (arr.isArray()) {
+                    for (com.fasterxml.jackson.databind.JsonNode node : arr) {
+                        if (node.isTextual()) {
+                            urls.add(node.asText());
+                        } else if (node.isObject() && node.has("url") && !node.get("url").isNull()) {
+                            urls.add(node.get("url").asText());
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                urls.add(trimmed);
+            }
+        } else if (trimmed.contains(",")) {
+            for (String part : trimmed.split(",")) {
+                if (!part.trim().isEmpty()) urls.add(part.trim());
+            }
+        } else {
+            urls.add(trimmed);
+        }
+
+        for (String url : urls) {
+            if (url == null || url.trim().isEmpty() || url.startsWith("data:") || url.startsWith("blob:")) {
+                continue;
+            }
+            String objectName = url.trim();
+            int queryIdx = objectName.indexOf('?');
+            if (queryIdx > 0) {
+                objectName = objectName.substring(0, queryIdx);
+            }
+            int slashIdx = objectName.lastIndexOf('/');
+            if (slashIdx >= 0 && slashIdx < objectName.length() - 1) {
+                objectName = objectName.substring(slashIdx + 1);
+            }
+            if (!objectName.isEmpty()) {
+                try {
+                    storageService.deleteFile("proofs", objectName);
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] renderPreviewPdf(Long userId, Long semesterId, Map<String, Object> scores, BigDecimal studentTotal) {
+        User student = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        Semester semester = semesterId != null ? semesterRepository.findById(semesterId).orElse(null) : null;
+
+        Map<String, Object> renderData = new java.util.HashMap<>();
+        renderData.put("isPreview", true);
+        renderData.put("studentName", student.getFullName() != null ? student.getFullName() : "");
+        renderData.put("student_name", student.getFullName() != null ? student.getFullName() : "");
+        renderData.put("studentCode", student.getUserCode() != null ? student.getUserCode() : "");
+        renderData.put("student_code", student.getUserCode() != null ? student.getUserCode() : "");
+        renderData.put("className", student.getClassEntity() != null ? student.getClassEntity().getClassName() : "");
+        renderData.put("class_name", student.getClassEntity() != null ? student.getClassEntity().getClassName() : "");
+        renderData.put("deptName", student.getDepartment() != null ? student.getDepartment().getDeptName() : "");
+        renderData.put("dept_name", student.getDepartment() != null ? student.getDepartment().getDeptName() : "");
+        renderData.put("semesterName", semester != null ? semester.getSemesterName() : "");
+        renderData.put("semester_name", semester != null ? semester.getSemesterName() : "");
+        renderData.put("academicYear", semester != null ? semester.getAcademicYear() : "");
+        renderData.put("academic_year", semester != null ? semester.getAcademicYear() : "");
+        renderData.put("totalScore", studentTotal != null ? studentTotal : BigDecimal.ZERO);
+        renderData.put("grand_total_sv", studentTotal != null ? studentTotal : BigDecimal.ZERO);
+
+        if (scores != null) {
+            scores.forEach((k, v) -> {
+                renderData.put(k, v);
+                if (k.startsWith("score_") && !k.endsWith("_sv")) {
+                    renderData.put(k + "_sv", v);
+                }
+            });
+        }
+
+        Map<String, Object> requestPayload = new java.util.HashMap<>();
+        requestPayload.put("formCode", "DRL_2026");
+        requestPayload.put("templateVersion", "1.0");
+        requestPayload.put("data", renderData);
+
+        return pythonRenderClient.renderPdfStrict(requestPayload);
     }
 
     private ScoreForm getFormForEdit(Long userId, Long semesterId) {

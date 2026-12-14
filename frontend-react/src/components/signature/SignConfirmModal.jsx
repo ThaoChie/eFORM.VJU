@@ -39,7 +39,6 @@ export default function SignConfirmModal({
 
   const submit = async () => {
     if (!checked) return setError("Vui lòng xác nhận đã xem xét nội dung")
-    if (password && password !== "123456") return setError("Mật khẩu không đúng")
     setError("")
     setLoading(true)
     await new Promise((resolve) => setTimeout(resolve, 400))
@@ -201,15 +200,9 @@ export default function SignConfirmModal({
           </span>
         </label>
 
-        {/* NHẬP MẬT KHẨU XÁC THỰC */}
-        <Input
-          label="Nhập lại mật khẩu để xác thực chữ ký"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          placeholder="Mật khẩu demo: 123456"
-          error={error}
-        />
+        {error && (
+          <p className="text-xs font-medium text-rose-600">{error}</p>
+        )}
       </div>
     </Modal>
   )

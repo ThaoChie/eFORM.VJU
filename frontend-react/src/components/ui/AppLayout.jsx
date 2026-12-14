@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { menus } from "../../common/permission-config"
 import { useAuthStore } from "../../stores/useAuthStore"
+import { client } from "../../lib/axios/client"
 import { Button, IconButton, Modal } from "./Primitives"
 import NotificationBell from "./NotificationBell"
 import UserProfileModal from "../profile/UserProfileModal"
@@ -114,8 +115,39 @@ export default function AppLayout() {
   }, [])
 
   const [changePwdModalOpen, setChangePwdModalOpen] = useState(false)
+  const [deanPendingCount, setDeanPendingCount] = useState(0)
   const isFirstLogin = Boolean(user?.isFirstLogin || user?.mustChangePassword)
-  const groups = menus[user.role] ?? []
+
+  useEffect(() => {
+    if (user?.role !== "dean" || isFirstLogin) {
+      setDeanPendingCount(0)
+      return
+    }
+    let active = true
+    client
+      .get("/workflow/dean/batches")
+      .then((res) => {
+        if (!active) return
+        const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+        const count = list.reduce((sum, b) => sum + Number(b?.pending || 0), 0)
+        setDeanPendingCount(count)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [user?.role, isFirstLogin, location.pathname])
+
+  const rawGroups = menus[user.role] ?? []
+  const groups = rawGroups.map((group) => ({
+    ...group,
+    items: group.items.map((item) => {
+      if (item.path === "/dean/batches" && user?.role === "dean") {
+        return { ...item, badge: deanPendingCount > 0 ? deanPendingCount : undefined }
+      }
+      return item
+    }),
+  }))
   const activeItem = groups
     .flatMap((group) => group.items)
     .filter((item) => location.pathname.startsWith(item.path))

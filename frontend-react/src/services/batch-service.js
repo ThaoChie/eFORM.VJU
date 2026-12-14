@@ -5,7 +5,7 @@ export const batchService = {
   async list() {
     try {
       const res = await client.get("/workflow/dean/batches")
-      if (Array.isArray(res) && res.length > 0) {
+      if (Array.isArray(res)) {
         return res
       }
     } catch (e) {
@@ -48,6 +48,32 @@ export const batchService = {
     }
 
     return []
+  },
+
+  async getBatchForms(classId = "all", statusFilter = "ALL") {
+    const res = await client.get(`/workflow/dean/batches/${classId}/forms`, {
+      params: { status: statusFilter },
+    })
+    return Array.isArray(res) ? res : res?.data || []
+  },
+
+  async signBatch(ids, signatureBase64) {
+    const res = await client.post("/workflow/dean/approve-batch", {
+      ids: ids.map(Number),
+      signatureBase64,
+    })
+    const results = Array.isArray(res?.results) ? res.results : []
+    const successCount = results.filter((r) => r.success).length
+    const failedResults = results.filter((r) => !r.success)
+    return {
+      results,
+      successCount,
+      failedCount: failedResults.length,
+      errors: failedResults.map((r) => ({
+        formId: r.scoreFormId,
+        message: r.errorReason || "Lỗi ký duyệt",
+      })),
+    }
   },
 }
 

@@ -208,10 +208,79 @@ export default function ReviewDetailPage() {
     return list
   }, [criteriaList])
 
-  // Total class score calculation
+  // Total class score calculation (BR-01: clamped per group maxScore, grand total <= 100)
   const total = useMemo(() => {
-    return Object.values(scores).reduce((sum, v) => sum + Number(v || 0), 0)
-  }, [scores])
+    const scoreByCode = {}
+    Object.entries(scores).forEach(([k, v]) => {
+      scoreByCode[k] = Number(v || 0)
+    })
+
+    let layoutGroups = null
+    if (detail?.templateLayoutJson) {
+      try {
+        const parsed =
+          typeof detail.templateLayoutJson === "string"
+            ? JSON.parse(detail.templateLayoutJson)
+            : detail.templateLayoutJson
+        if (Array.isArray(parsed)) layoutGroups = parsed
+        else if (Array.isArray(parsed?.blocks)) layoutGroups = parsed.blocks
+        else if (Array.isArray(parsed?.fields)) layoutGroups = parsed.fields
+      } catch {
+        layoutGroups = null
+      }
+    }
+
+    if (Array.isArray(layoutGroups) && layoutGroups.length > 0) {
+      let grandTotal = 0
+      const accounted = new Set()
+      layoutGroups.forEach((group) => {
+        if (Array.isArray(group.children) && group.children.length > 0) {
+          let rawGroup = 0
+          group.children.forEach((child) => {
+            const code = child.fieldCode || child.criteriaCode || child.code
+            if (code) {
+              accounted.add(code)
+              rawGroup += Number(scoreByCode[code] || 0)
+            }
+          })
+          const gMax = Number(group.maxScore)
+          const clamped =
+            group.calculationMode !== "RAW_SUM" && gMax > 0
+              ? Math.min(rawGroup, gMax)
+              : rawGroup
+          grandTotal += clamped
+        } else {
+          const code = group.fieldCode || group.criteriaCode || group.code
+          if (code) {
+            accounted.add(code)
+            grandTotal += Number(scoreByCode[code] || 0)
+          }
+        }
+      })
+
+      Object.entries(scoreByCode).forEach(([code, val]) => {
+        if (!accounted.has(code)) grandTotal += val
+      })
+      return Math.min(100, Math.max(0, grandTotal))
+    }
+
+    const fallbackCaps = { score_1_: 20, score_2_: 25, score_3_: 20, score_4_: 25, score_5_: 10 }
+    const groupSums = {}
+    let ungrouped = 0
+    Object.entries(scoreByCode).forEach(([code, val]) => {
+      const prefix = Object.keys(fallbackCaps).find((p) => code.startsWith(p))
+      if (prefix) {
+        groupSums[prefix] = (groupSums[prefix] || 0) + val
+      } else {
+        ungrouped += val
+      }
+    })
+    let grandTotal = ungrouped
+    Object.entries(groupSums).forEach(([prefix, sum]) => {
+      grandTotal += Math.min(sum, fallbackCaps[prefix])
+    })
+    return Math.min(100, Math.max(0, grandTotal))
+  }, [scores, detail?.templateLayoutJson])
 
   // Count criteria adjusted by class leader
   const changedCount = useMemo(() => {

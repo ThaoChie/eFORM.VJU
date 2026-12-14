@@ -333,6 +333,19 @@ export const submissionService = {
     return unwrap(res)
   },
 
+  // Render bản xem trước PDF từ phôi Word qua dịch vụ backend (UC-STU-04)
+  async previewPdf(payload) {
+    const res = await client.post("/editor/preview-pdf", payload, {
+      responseType: "blob",
+      timeout: 15000,
+    })
+    const blobData = res?.data ?? res
+    if (!(blobData instanceof Blob) || blobData.size === 0) {
+      throw new Error("ERR-049: Dịch vụ kết xuất phôi Word trả về dữ liệu trống.")
+    }
+    return URL.createObjectURL(blobData)
+  },
+
   // Các phương thức legacy hỗ trợ list/save
   async list(page = 1) {
     const servicePage = page - 1
