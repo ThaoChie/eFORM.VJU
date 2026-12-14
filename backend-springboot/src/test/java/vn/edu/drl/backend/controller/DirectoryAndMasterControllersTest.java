@@ -127,8 +127,8 @@ class DirectoryAndMasterControllersTest {
 
         mockMvc.perform(get("/api/v1/semesters")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/semesters/1")).andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/semesters").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"semesterCode\":\"HK1\",\"semesterName\":\"HK1\",\"academicYear\":\"2026-2027\"}")).andExpect(status().isOk());
-        mockMvc.perform(put("/api/v1/semesters/1").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"semesterCode\":\"HK1\",\"semesterName\":\"HK1\",\"academicYear\":\"2026-2027\"}")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/semesters").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"semesterCode\":\"HK1\",\"semesterName\":\"HK1\",\"academicYear\":\"2026-2027\",\"startDate\":\"2026-09-01\",\"endDate\":\"2026-12-31\"}")).andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/semesters/1").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"semesterCode\":\"HK1\",\"semesterName\":\"HK1\",\"academicYear\":\"2026-2027\",\"startDate\":\"2026-09-01\",\"endDate\":\"2026-12-31\"}")).andExpect(status().isOk());
         mockMvc.perform(delete("/api/v1/semesters/1").with(csrf())).andExpect(status().isOk());
 
         when(criteriaService.getCriteriaBySemester(1L)).thenReturn(List.of());

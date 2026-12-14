@@ -25,6 +25,9 @@ public class SemesterServiceImpl implements SemesterService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private vn.edu.drl.backend.dao.FormVersionRepository formVersionRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.ScoreFormRepository scoreFormRepository;
+
     public List<SemesterResponse> getAllSemesters() {
         return semesterRepository.findAll().stream()
                 .map(this::mapToResponse)
@@ -41,7 +44,7 @@ public class SemesterServiceImpl implements SemesterService {
     public SemesterResponse createSemester(SemesterRequest request) {
         String code = normalizeAndValidateCode(request.getSemesterCode());
         request.setSemesterCode(code);
-        validateDates(request.getStartDate(), request.getEndDate());
+        validateDates(request.getStartDate(), request.getEndDate(), null);
         if (semesterRepository.existsBySemesterCode(code)) {
             throw new RuntimeException("ERR-031: Mã học kỳ đã tồn tại");
         }
@@ -64,7 +67,7 @@ public class SemesterServiceImpl implements SemesterService {
 
         String code = normalizeAndValidateCode(request.getSemesterCode());
         request.setSemesterCode(code);
-        validateDates(request.getStartDate(), request.getEndDate());
+        validateDates(request.getStartDate(), request.getEndDate(), id);
 
         boolean codeChanged = !semester.getSemesterCode().equals(code);
         if (codeChanged && isLinkedToPeriodOrForm(id)) {
@@ -92,7 +95,10 @@ public class SemesterServiceImpl implements SemesterService {
     @Transactional
     public void deleteSemester(Long id) {
         if (hasActiveEvaluationPeriod(id)) {
-            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-04: Không thể xóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-035 / BR-SEM-04: Không thể xóa học kỳ đang có đợt chấm ĐRL ở trạng thái Đang mở.");
+        }
+        if (isLinkedToPeriodOrForm(id) || hasScoreForms(id)) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-035 / BR-SEM-04: Không thể xóa học kỳ đã phát sinh kỳ chấm ĐRL, phiên bản biểu mẫu hoặc phiếu đánh giá.");
         }
         semesterRepository.deleteById(id);
     }
@@ -108,9 +114,25 @@ public class SemesterServiceImpl implements SemesterService {
         return trimmed.toUpperCase();
     }
 
-    private void validateDates(java.time.LocalDate start, java.time.LocalDate end) {
-        if (start != null && end != null && !start.isBefore(end)) {
+    private void validateDates(java.time.LocalDate start, java.time.LocalDate end, Long excludeId) {
+        if (start == null || end == null) {
+            throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-02: Ngày bắt đầu và ngày kết thúc học kỳ là bắt buộc.");
+        }
+        if (!start.isBefore(end)) {
             throw new vn.edu.drl.backend.exception.BusinessException("BR-SEM-02: Ngày bắt đầu học kỳ phải nhỏ hơn ngày kết thúc.");
+        }
+        List<Semester> all = semesterRepository.findAll();
+        if (all != null) {
+            for (Semester other : all) {
+                if (excludeId != null && excludeId.equals(other.getId())) continue;
+                if (other.getStartDate() != null && other.getEndDate() != null) {
+                    if (!end.isBefore(other.getStartDate()) && !start.isAfter(other.getEndDate())) {
+                        throw new vn.edu.drl.backend.exception.BusinessException(
+                                "BR-SEM-02: Thời gian học kỳ bị chồng lấn với học kỳ \"" + other.getSemesterName() + "\" (" + other.getSemesterCode() + ")."
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -120,6 +142,12 @@ public class SemesterServiceImpl implements SemesterService {
         boolean linkedForm = formVersionRepository != null && formVersionRepository.findAll().stream()
                 .anyMatch(f -> f.getSemester() != null && semesterId.equals(f.getSemester().getId()));
         return linkedPeriod || linkedForm;
+    }
+
+    private boolean hasScoreForms(Long semesterId) {
+        if (scoreFormRepository == null) return false;
+        List<?> forms = scoreFormRepository.findBySemesterId(semesterId);
+        return forms != null && !forms.isEmpty();
     }
 
     private boolean hasActiveEvaluationPeriod(Long semesterId) {

@@ -12,4 +12,6 @@ public interface FormVersionRepository extends JpaRepository<FormVersion, Long> 
     Optional<FormVersion> findTopByFormCodeAndSemesterIdOrderByCreatedAtDesc(String formCode, Long semesterId);
     List<FormVersion> findByFormCodeOrderByCreatedAtDesc(String formCode);
     List<FormVersion> findByStatus(FormVersionStatus status);
+    boolean existsByFormCodeAndVersionNo(String formCode, String versionNo);
+    boolean existsByFormCodeAndVersionNoAndIdNot(String formCode, String versionNo, Long id);
 }

@@ -68,6 +68,21 @@ public class EvaluationPeriod {
     @Builder.Default
     private Boolean isLocked = false;
 
+    @Column(name = "sis_sync_status", length = 30)
+    private String sisSyncStatus;
+
+    @Column(name = "sis_sync_ack_code", length = 120)
+    private String sisSyncAckCode;
+
+    @Column(name = "sis_synced_at")
+    private Instant sisSyncedAt;
+
+    @Column(name = "sis_synced_records")
+    private Integer sisSyncedRecords;
+
+    @Column(name = "sis_sync_message", columnDefinition = "TEXT")
+    private String sisSyncMessage;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by")
     private User createdBy;
