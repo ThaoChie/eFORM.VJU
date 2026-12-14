@@ -32,10 +32,10 @@ export const useNotificationStore = create((set, get) => ({
   total: 0,
   loading: false,
 
-  async load() {
+  async load(unreadOnly = false, size = 10) {
     try {
       set({ loading: true })
-      const res = await notificationService.list(0, 10)
+      const res = await notificationService.list(0, size, unreadOnly)
       const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
       const unread = typeof res?.unreadCount === "number" 
         ? res.unreadCount 

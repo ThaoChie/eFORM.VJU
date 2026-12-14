@@ -11,8 +11,12 @@ public class WorkflowQueueItemResponse {
     private Long studentId;
     private String studentCode;
     private String studentName;
+    private String studentPositionTitle;
     private String className;
     private ScoreFormStatus status;
+    private Boolean hasDraftReview;
+    private String processedBy;
+    private Instant processedAt;
     private BigDecimal studentTotal;
     private BigDecimal classTotal;
     private BigDecimal finalTotal;

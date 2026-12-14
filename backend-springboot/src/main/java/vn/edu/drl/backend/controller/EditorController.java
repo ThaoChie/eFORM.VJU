@@ -47,7 +47,7 @@ public class EditorController {
 
     @PostMapping("/save-draft")
     @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER')")
-    public ApiResponse<Void> saveDraft(@RequestBody SaveDraftRequest request) {
+    public ApiResponse<Void> saveDraft(@Valid @RequestBody SaveDraftRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         editorService.saveDraft(userId, request);
         return ApiResponse.success(null);
@@ -62,26 +62,18 @@ public class EditorController {
     }
 
     @GetMapping("/proofs/{filename:.+}")
+    @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ResponseEntity<byte[]> getProofFile(@PathVariable String filename) {
         try {
+            Long userId = SecurityUtils.getCurrentUserId();
+            if (userId == null) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+            }
             String decodedName = java.net.URLDecoder.decode(filename, java.nio.charset.StandardCharsets.UTF_8);
-            byte[] bytes = null;
-            try {
-                bytes = storageService.getFileBytes("proofs", decodedName);
-            } catch (Exception notDecoded) {
-                bytes = storageService.getFileBytes("proofs", filename);
+            if (filename.contains("..") || decodedName.contains("..") || decodedName.contains("/") || decodedName.contains("\\")) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).build();
             }
-            if (bytes == null || bytes.length == 0) {
-                java.nio.file.Path localFile = java.nio.file.Paths.get("/tmp/drl-storage/proofs").resolve(filename);
-                if (java.nio.file.Files.exists(localFile)) {
-                    bytes = java.nio.file.Files.readAllBytes(localFile);
-                } else {
-                    java.nio.file.Path decodedLocal = java.nio.file.Paths.get("/tmp/drl-storage/proofs").resolve(decodedName);
-                    if (java.nio.file.Files.exists(decodedLocal)) {
-                        bytes = java.nio.file.Files.readAllBytes(decodedLocal);
-                    }
-                }
-            }
+            byte[] bytes = editorService.getProofBytes(userId, decodedName);
             if (bytes == null || bytes.length == 0) {
                 return ResponseEntity.notFound().build();
             }
@@ -108,9 +100,22 @@ public class EditorController {
                     .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + java.net.URLEncoder.encode(decodedName, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20") + "\"")
                     .contentType(MediaType.parseMediaType(contentType))
                     .body(bytes);
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).build();
         } catch (Exception e) {
             return ResponseEntity.notFound().build();
         }
+    }
+
+    @GetMapping("/proofs/{filename:.+}/presigned-url")
+    @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER', 'DEAN', 'ADMIN')")
+    public ApiResponse<String> getProofPresignedUrl(@PathVariable String filename) throws Exception {
+        Long userId = SecurityUtils.getCurrentUserId();
+        String decodedName = java.net.URLDecoder.decode(filename, java.nio.charset.StandardCharsets.UTF_8);
+        if (filename.contains("..") || decodedName.contains("..") || decodedName.contains("/") || decodedName.contains("\\")) {
+            throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Đường dẫn tệp không hợp lệ");
+        }
+        return ApiResponse.success(editorService.getProofPresignedUrl(userId, decodedName));
     }
 
     @PostMapping("/submit-and-sign")

@@ -158,8 +158,7 @@ public class AuthServiceImpl implements AuthService {
             missingFields.add("dob");
         }
         if (user.getRole() == vn.edu.drl.backend.enu.Role.STUDENT
-                || user.getRole() == vn.edu.drl.backend.enu.Role.CLASS_LEADER
-                || user.getRole() == vn.edu.drl.backend.enu.Role.CLASS_DEPUTY) {
+                || user.getRole() == vn.edu.drl.backend.enu.Role.CLASS_LEADER) {
             if (resolvedDept == null) missingFields.add("department");
             if (c == null) missingFields.add("classEntity");
             if (resolvedMajor == null) missingFields.add("major");

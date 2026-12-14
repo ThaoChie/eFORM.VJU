@@ -25,6 +25,8 @@ public interface EditorService {
     java.util.List<vn.edu.drl.backend.dto.response.StudentHistoryResponse> getMyHistory(Long userId);
     void saveDraft(Long userId, SaveDraftRequest request);
     String uploadProof(Long userId, Long semesterId, MultipartFile file) throws Exception;
+    byte[] getProofBytes(Long userId, String filename) throws Exception;
+    String getProofPresignedUrl(Long userId, String filename) throws Exception;
     void submitAndSign(Long userId, SubmitFormRequest request, String ipAddress);
     void cancelDraft(Long userId, Long semesterId);
     byte[] renderPreviewPdf(Long userId, Long semesterId, Map<String, Object> scores, BigDecimal studentTotal);

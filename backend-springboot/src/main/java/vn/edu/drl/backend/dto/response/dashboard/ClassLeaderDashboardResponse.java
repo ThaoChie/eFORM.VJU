@@ -52,11 +52,15 @@ public class ClassLeaderDashboardResponse {
     @AllArgsConstructor
     public static class StudentRowDto {
         private Long id;
+        private Long formId;
         private String name;
         private String code;
         private String className;
+        private String academicCohort;
+        private String departmentName;
         private Double score;
         private String rank;
         private String status;
+        private String pdfFileUrl;
     }
 }

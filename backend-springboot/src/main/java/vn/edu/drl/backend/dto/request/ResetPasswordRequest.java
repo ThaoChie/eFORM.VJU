@@ -11,6 +11,6 @@ public class ResetPasswordRequest {
     private String otp;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
-    @Size(min = 6, message = "Mật khẩu tối thiểu 6 ký tự")
+    @Size(min = 8, message = "ERR-010: Mật khẩu mới phải có tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và chữ số.")
     private String newPassword;
 }

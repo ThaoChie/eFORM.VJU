@@ -37,7 +37,7 @@ export function Button({
   }
   return (
     <button
-      className={`inline-flex min-h-[40px] sm:min-h-9 h-10 sm:h-9 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs sm:text-sm font-medium transition disabled:opacity-45 select-none active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${styles[variant]} ${className}`}
+      className={`inline-flex min-h-[40px] h-10 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs sm:text-sm font-medium transition disabled:opacity-45 select-none active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${styles[variant]} ${className}`}
       {...props}
     >
       {loading && <LoaderCircle className="size-4 animate-spin shrink-0" />}
@@ -531,7 +531,8 @@ export function Table({
 
   const isSttFirst =
     columns[0]?.key?.toLowerCase() === "stt" ||
-    columns[0]?.title?.trim()?.toUpperCase() === "STT";
+    (typeof columns[0]?.title === "string" &&
+      columns[0].title.trim().toUpperCase() === "STT");
 
   const stickyLeftLimit =
     typeof stickyFirstColumns === "number"
@@ -550,8 +551,8 @@ export function Table({
     let isStickyRight = false;
     let stickyRight = 0;
 
-    const key = (col.key || "").toLowerCase();
-    const title = (col.title || "").toLowerCase();
+    const key = typeof col.key === "string" ? col.key.toLowerCase() : "";
+    const title = typeof col.title === "string" ? col.title.toLowerCase() : "";
 
     // Check sticky right for Action / Thao tác
     const isAction = key === "action" || key === "actions" || title.includes("thao tác") || col.sticky === "right";

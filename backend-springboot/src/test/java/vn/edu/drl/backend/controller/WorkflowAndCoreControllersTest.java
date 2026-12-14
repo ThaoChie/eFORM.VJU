@@ -113,7 +113,7 @@ class WorkflowAndCoreControllersTest {
         when(editorService.getMyFormById(1L, 10L)).thenReturn(new EditorFormResponse());
         when(editorService.getMyHistory(1L)).thenReturn(List.of());
         when(editorService.uploadProof(eq(1L), eq(1L), any())).thenReturn("proof.png");
-        when(storageService.getFileBytes("proofs", "proof.png")).thenReturn("png".getBytes());
+        when(editorService.getProofBytes(1L, "proof.png")).thenReturn("png".getBytes());
 
         mockMvc.perform(get("/api/v1/editor/my-form").param("semesterId", "1").with(authRole("STUDENT"))).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/editor/form/10").with(authRole("STUDENT"))).andExpect(status().isOk());
@@ -134,6 +134,7 @@ class WorkflowAndCoreControllersTest {
 
         mockMvc.perform(get("/api/v1/workflow/pending-queue").with(authRole("CLASS_LEADER"))).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/workflow/forms/10").with(authRole("CLASS_LEADER"))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/workflow/10/class/draft").with(authRole("CLASS_LEADER")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/workflow/10/class/approve").with(authRole("CLASS_LEADER")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/workflow/dean/batches").with(authRole("DEAN"))).andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/workflow/10/reject").with(authRole("DEAN")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"no\"}")).andExpect(status().isOk());

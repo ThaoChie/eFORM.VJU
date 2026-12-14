@@ -71,6 +71,10 @@ public class EditorServiceImpl implements EditorService {
                 resp.setSemesterName("Học kỳ");
                 resp.setAcademicYear("2026 - 2027");
             }
+            if (f.getFormVersion() != null) {
+                resp.setFormName(f.getFormVersion().getFormName());
+                resp.setVersionNo(f.getFormVersion().getVersionNo());
+            }
             resp.setStudentTotal(f.getStudentTotal());
             resp.setClassTotal(f.getClassTotal());
             resp.setFinalTotal(f.getFinalTotal());
@@ -93,6 +97,27 @@ public class EditorServiceImpl implements EditorService {
             }
 
             resp.setStatus(f.getStatus());
+            resp.setRejectReason(f.getRejectReason());
+            if (f.getStatus() == ScoreFormStatus.REJECTED) {
+                List<AuditLog> logs = auditLogRepository.findByScoreFormIdOrderByCreatedAtDesc(f.getId());
+                logs.stream()
+                        .filter(a -> "REJECT".equalsIgnoreCase(a.getAction()) || ScoreFormStatus.REJECTED.name().equalsIgnoreCase(a.getToStatus()))
+                        .findFirst()
+                        .ifPresent(log -> {
+                            if (log.getUser() != null) {
+                                resp.setRejectedBy(log.getUser().getFullName());
+                            }
+                        });
+            } else if (f.getStatus() == ScoreFormStatus.SUBMITTED) {
+                User st = f.getStudent();
+                boolean isClassLeaderOwner = st != null && st.getRole() == Role.CLASS_LEADER
+                        && st.getPositionTitle() != null && st.getPositionTitle().toLowerCase().contains("lớp trưởng");
+                resp.setWaitingFor(isClassLeaderOwner ? "Lớp phó" : "Lớp trưởng / Lớp phó");
+                resp.setSubmittedAt(f.getUpdatedAt() != null ? f.getUpdatedAt() : f.getCreatedAt());
+            } else if (f.getStatus() == ScoreFormStatus.CLASS_APPROVED) {
+                resp.setWaitingFor("Trưởng khoa");
+                resp.setSubmittedAt(f.getUpdatedAt() != null ? f.getUpdatedAt() : f.getCreatedAt());
+            }
             resp.setCreatedAt(f.getCreatedAt());
             resp.setUpdatedAt(f.getUpdatedAt());
             resp.setPdfFileUrl(f.getPdfFileUrl());
@@ -315,7 +340,7 @@ public class EditorServiceImpl implements EditorService {
         if (sig == null) return false;
         String trimmed = sig.trim();
         if (trimmed.isEmpty()) return false;
-        String upper = trimmed.toUpperCase(Locale.ROOT);
+        String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
         if (upper.contains("CONFIRMED") || upper.contains("DIGITALLY")) return false;
         if (trimmed.startsWith("data:image/")) {
             int base64Idx = trimmed.indexOf(";base64,");
@@ -425,6 +450,7 @@ public class EditorServiceImpl implements EditorService {
         for (ScoreFormDetail detail : details) {
             deleteProofFilesFromStorage(detail.getProofUrl());
         }
+        deleteProofFiles(details);
 
         signatureLogRepository.deleteByScoreFormId(form.getId());
         auditLogRepository.deleteByScoreFormId(form.getId());
@@ -477,6 +503,92 @@ public class EditorServiceImpl implements EditorService {
             if (!objectName.isEmpty()) {
                 try {
                     storageService.deleteFile("proofs", objectName);
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] getProofBytes(Long userId, String filename) throws Exception {
+        assertCanAccessProof(userId, filename);
+        byte[] bytes = null;
+        try {
+            bytes = storageService.getFileBytes("proofs", filename);
+        } catch (Exception ignored) {}
+        if (bytes == null || bytes.length == 0) {
+            java.nio.file.Path baseDir = java.nio.file.Paths.get("/tmp/drl-storage/proofs").toAbsolutePath().normalize();
+            java.nio.file.Path localFile = baseDir.resolve(filename).normalize();
+            if (!localFile.startsWith(baseDir)) {
+                throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Đường dẫn tệp không hợp lệ");
+            }
+            if (java.nio.file.Files.exists(localFile)) {
+                bytes = java.nio.file.Files.readAllBytes(localFile);
+            }
+        }
+        return bytes;
+    }
+
+    @Transactional(readOnly = true)
+    public String getProofPresignedUrl(Long userId, String filename) throws Exception {
+        assertCanAccessProof(userId, filename);
+        return storageService.getPresignedUrl("proofs", filename);
+    }
+
+    private void assertCanAccessProof(Long userId, String filename) {
+        if (userId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("401 UNAUTHORIZED");
+        }
+        if (filename == null || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {
+            throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Đường dẫn tệp không hợp lệ");
+        }
+        User requester = userRepository.findById(userId)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Không tìm thấy người dùng"));
+        if (requester.getRole() == Role.ADMIN) {
+            return;
+        }
+        List<ScoreFormDetail> matches = scoreFormDetailRepository.findByProofFilename(filename);
+        if (matches == null || matches.isEmpty()) {
+            // File may be newly uploaded before draft save; only allow STUDENT / CLASS_LEADER
+            if (requester.getRole() != Role.STUDENT && requester.getRole() != Role.CLASS_LEADER) {
+                throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Không có quyền truy cập minh chứng");
+            }
+            return;
+        }
+        for (ScoreFormDetail d : matches) {
+            ScoreForm sf = d.getScoreForm();
+            User owner = sf != null ? sf.getStudent() : null;
+            if (owner == null) continue;
+            if (owner.getId().equals(userId)) return;
+            if (requester.getRole() == Role.CLASS_LEADER && requester.getClassEntity() != null
+                    && owner.getClassEntity() != null
+                    && requester.getClassEntity().getId().equals(owner.getClassEntity().getId())) {
+                return;
+            }
+            if (requester.getRole() == Role.DEAN && requester.getDepartment() != null
+                    && owner.getDepartment() != null
+                    && requester.getDepartment().getId().equals(owner.getDepartment().getId())) {
+                return;
+            }
+        }
+        throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Bạn không có quyền truy cập minh chứng này");
+    }
+
+    private void deleteProofFiles(List<ScoreFormDetail> details) {
+        if (details == null) return;
+        java.nio.file.Path baseDir = java.nio.file.Paths.get("/tmp/drl-storage/proofs").toAbsolutePath().normalize();
+        for (ScoreFormDetail d : details) {
+            String raw = d.getProofUrl();
+            if (raw == null || raw.isBlank()) continue;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("/api/v1/editor/proofs/([^\"\\s,\\]]+)").matcher(raw);
+            while (m.find()) {
+                try {
+                    String name = java.net.URLDecoder.decode(m.group(1), java.nio.charset.StandardCharsets.UTF_8);
+                    if (!name.contains("..") && !name.contains("/") && !name.contains("\\")) {
+                        java.nio.file.Path target = baseDir.resolve(name).normalize();
+                        if (target.startsWith(baseDir)) {
+                            java.nio.file.Files.deleteIfExists(target);
+                        }
+                    }
                 } catch (Exception ignored) {}
             }
         }
@@ -641,11 +753,13 @@ public class EditorServiceImpl implements EditorService {
         for (SignatureLog sl : sigLogs) {
             if (Boolean.TRUE.equals(sl.getIsRevoked())) continue;
             if (sl.getSignOrder() != null && sl.getSignOrder() == 1) {
+                response.setStudentSignedAt(sl.getSignedAt());
                 String img = sl.getSignatureImgUrl();
                 if (img != null && !img.contains("CONFIRMED") && !img.contains("DIGITALLY") && !img.trim().isEmpty()) {
                     response.setStudentSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(img));
                 }
             } else if (sl.getSignOrder() != null && sl.getSignOrder() == 2) {
+                response.setClassSignedAt(sl.getSignedAt());
                 String img = sl.getSignatureImgUrl();
                 if (img != null && !img.contains("CONFIRMED") && !img.contains("DIGITALLY") && !img.trim().isEmpty()) {
                     response.setClassSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(img));
@@ -654,6 +768,7 @@ public class EditorServiceImpl implements EditorService {
                     response.setClassLeaderName(sl.getSigner().getFullName());
                 }
             } else if ((sl.getSignOrder() != null && sl.getSignOrder() == 3) || sl.getSignerRole() == Role.DEAN) {
+                response.setDeanSignedAt(sl.getSignedAt());
                 String img = sl.getSignatureImgUrl();
                 if (img != null && !img.contains("CONFIRMED") && !img.contains("DIGITALLY") && !img.trim().isEmpty()) {
                     response.setDeanSignature(vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(img));
@@ -719,6 +834,21 @@ public class EditorServiceImpl implements EditorService {
         }).collect(Collectors.toList());
 
         response.setDetails(detailResponses);
+
+        List<AuditLog> formAudits = auditLogRepository.findByScoreFormIdOrderByCreatedAtDesc(form.getId());
+        List<EditorFormResponse.AuditLogItem> auditItems = formAudits.stream().map(a -> {
+            EditorFormResponse.AuditLogItem item = new EditorFormResponse.AuditLogItem();
+            item.setAction(a.getAction());
+            item.setActorName(a.getUser() != null ? a.getUser().getFullName() : "Hệ thống");
+            item.setActorRole(a.getUser() != null && a.getUser().getRole() != null ? a.getUser().getRole().name() : null);
+            item.setFromStatus(a.getFromStatus());
+            item.setToStatus(a.getToStatus());
+            item.setNote(a.getNote());
+            item.setCreatedAt(a.getCreatedAt());
+            return item;
+        }).collect(Collectors.toList());
+        response.setAuditLogs(auditItems);
+
         return response;
     }
 }

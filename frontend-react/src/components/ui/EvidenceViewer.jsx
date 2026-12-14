@@ -17,6 +17,15 @@ import {
 import { Button, Modal } from "./Primitives"
 import { getProofUrl } from "../../lib/axios/client"
 
+const getAuthHeaders = () => {
+  try {
+    const token = localStorage.getItem("token")
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  } catch {
+    return {}
+  }
+}
+
 /**
  * Download a file cleanly across Data URLs, Blob URLs, and Remote CORS URLs
  */
@@ -39,7 +48,7 @@ export async function downloadProofFile(url, fileName = "tai_lieu_minh_chung") {
   // Remote URL: fetch as blob to enforce browser Save-As dialog
   try {
     const safeUrl = getProofUrl(url)
-    const response = await fetch(safeUrl, { method: "GET", mode: "cors" })
+    const response = await fetch(safeUrl, { method: "GET", mode: "cors", headers: getAuthHeaders() })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const blob = await response.blob()
     const blobUrl = URL.createObjectURL(blob)
@@ -188,7 +197,7 @@ export default function EvidenceViewer({ proof, onClose }) {
 
       // Remote HTTP URL: fetch as blob to render via local blob URL with full browser PDF controls
       try {
-        const res = await fetch(safeUrl, { method: "GET", mode: "cors" })
+        const res = await fetch(safeUrl, { method: "GET", mode: "cors", headers: getAuthHeaders() })
         if (res.ok) {
           const blob = await res.blob()
           if (!isCancelled && blob && blob.size > 0) {
@@ -227,7 +236,7 @@ export default function EvidenceViewer({ proof, onClose }) {
     }
     if (safeUrl && !safeUrl.startsWith("data:") && !blobSrc) {
       try {
-        const response = await fetch(safeUrl, { method: "GET", mode: "cors" })
+        const response = await fetch(safeUrl, { method: "GET", mode: "cors", headers: getAuthHeaders() })
         if (response.ok) {
           const blob = await response.blob()
           if (blob && blob.size > 0) {

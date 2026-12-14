@@ -130,8 +130,7 @@ public class ProfileServiceImpl implements ProfileService {
         }
 
         boolean requiresAcademicHierarchy = user.getRole() == Role.STUDENT
-                || user.getRole() == Role.CLASS_LEADER
-                || user.getRole() == Role.CLASS_DEPUTY;
+                || user.getRole() == Role.CLASS_LEADER;
 
         if (user.getClassEntity() == null && requiresAcademicHierarchy) {
             if (request == null || request.getClassId() == null) {

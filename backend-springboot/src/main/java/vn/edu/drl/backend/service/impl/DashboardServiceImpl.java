@@ -241,13 +241,12 @@ public class DashboardServiceImpl implements DashboardService {
         User user = userRepository.findById(userId).orElse(null);
         ClassEntity cEntity = user != null ? user.getClassEntity() : null;
         if (cEntity == null) {
-            List<ClassEntity> classes = classRepository.findAll();
-            cEntity = classes.isEmpty() ? null : classes.get(0);
+            throw new org.springframework.security.access.AccessDeniedException("403 FORBIDDEN_SCOPE: Tài khoản cán bộ lớp chưa được gán lớp quản lý");
         }
 
-        Long classId = cEntity != null ? cEntity.getId() : 1L;
-        String classCode = cEntity != null ? cEntity.getClassCode() : "BCSE2023";
-        String className = cEntity != null ? cEntity.getClassName() : "Lớp đào tạo";
+        Long classId = cEntity.getId();
+        String classCode = cEntity.getClassCode();
+        String className = cEntity.getClassName();
 
         Semester activeSemester = semesterRepository.findByIsActiveTrue().orElse(null);
         String semName = activeSemester != null ? activeSemester.getSemesterName() + ", năm học " + activeSemester.getAcademicYear() : "Học kỳ 1, năm học 2026-2027";
@@ -307,7 +306,7 @@ public class DashboardServiceImpl implements DashboardService {
                     }
                 }
 
-                BigDecimal val = sf.getFinalTotal() != null ? sf.getFinalTotal() : (sf.getClassTotal() != null ? sf.getClassTotal() : sf.getStudentTotal());
+                BigDecimal val = sf.getFinalTotal() != null ? sf.getFinalTotal() : sf.getClassTotal();
                 if (val != null) {
                     sc = val.doubleValue();
                     scoreSum += sc;
@@ -324,14 +323,22 @@ public class DashboardServiceImpl implements DashboardService {
                 }
             }
 
+            String cohort = cEntity.getAcademicCohort() != null ? cEntity.getAcademicCohort() : st.getAcademicCohort();
+            String deptName = cEntity.getDepartment() != null ? cEntity.getDepartment().getDeptName()
+                    : (st.getDepartment() != null ? st.getDepartment().getDeptName() : null);
+
             studentRows.add(ClassLeaderDashboardResponse.StudentRowDto.builder()
                     .id(st.getId())
+                    .formId(sf != null ? sf.getId() : null)
                     .name(st.getFullName())
                     .code(st.getUserCode())
                     .className(classCode)
+                    .academicCohort(cohort)
+                    .departmentName(deptName)
                     .score(sc)
                     .rank(rank)
                     .status(vnStatus)
+                    .pdfFileUrl(sf != null ? sf.getPdfFileUrl() : null)
                     .build());
         }
 
@@ -370,11 +377,15 @@ public class DashboardServiceImpl implements DashboardService {
         boolean isLeader = user.getRole() == Role.CLASS_LEADER;
         long pendingReviews = 0;
         if (isLeader && user.getClassEntity() != null) {
-            pendingReviews = scoreFormRepository.countByStatusAndStudentClassEntityIdAndStudentIdNot(
-                    ScoreFormStatus.SUBMITTED,
-                    user.getClassEntity().getId(),
-                    userId
-            );
+            boolean isDeputy = user.getPositionTitle() != null && user.getPositionTitle().toLowerCase().contains("lớp phó");
+            List<ScoreForm> submitted = scoreFormRepository.findByStudentClassEntityIdAndStatus(
+                    user.getClassEntity().getId(), ScoreFormStatus.SUBMITTED);
+            pendingReviews = submitted.stream()
+                    .filter(sf -> sf.getStudent() == null || !userId.equals(sf.getStudent().getId()))
+                    .filter(sf -> isDeputy || sf.getStudent() == null || sf.getStudent().getRole() != Role.CLASS_LEADER
+                            || sf.getStudent().getPositionTitle() == null
+                            || !sf.getStudent().getPositionTitle().toLowerCase().contains("lớp trưởng"))
+                    .count();
         }
 
         EvaluationPeriod activePeriod = evaluationPeriodRepository.findFirstByStatusOrderByCreatedAtDesc(EvaluationPeriodStatus.DANG_MO).orElse(null);

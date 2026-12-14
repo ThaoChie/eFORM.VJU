@@ -3,9 +3,9 @@ import { API_PATHS } from "../lib/axios/api-paths"
 
 export const notificationService = {
   // Lấy danh sách thông báo phân trang + số lượng chưa đọc từ API
-  async list(page = 0, size = 20) {
+  async list(page = 0, size = 20, unreadOnly = false) {
     const res = await client.get(API_PATHS.NOTIFICATIONS, {
-      params: { page, size },
+      params: { page, size, unreadOnly },
     })
     return res || { data: [], total: 0, unreadCount: 0 }
   },

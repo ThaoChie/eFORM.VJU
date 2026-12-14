@@ -23,26 +23,44 @@ export default function NotificationBell() {
   const dropdownRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState("all") // "all" | "unread"
+  const [showAll, setShowAll] = useState(false)
 
   const user = useAuthStore((s) => s.user)
-  const { items, unreadCount, load, markAll, markOne, loading } =
+  const { items, unreadCount, total, load, markAll, markOne } =
     useNotificationStore()
 
-  // Kết nối WebSocket STOMP thời gian thực + tự động kết nối lại (UC-AUTH-04)
+  // Kết nối WebSocket STOMP thời gian thực + tự động kết nối lại & polling fallback (UC-AUTH-04)
   useEffect(() => {
-    load()
+    load(filter === "unread", showAll ? 50 : 10)
     const token = localStorage.getItem("token")
     if (!token || !user?.id) return
 
     let stompClient = null
     let fallbackTimer = null
 
+    const startPolling = () => {
+      if (fallbackTimer) return
+      fallbackTimer = setInterval(() => {
+        if (localStorage.getItem("token")) {
+          load(filter === "unread", showAll ? 50 : 10)
+        }
+      }, 30000)
+    }
+
+    const stopPolling = () => {
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer)
+        fallbackTimer = null
+      }
+    }
+
     try {
       stompClient = new Client({
         webSocketFactory: () => new SockJS(`${getApiOrigin()}/ws`),
         reconnectDelay: 5000,
         onConnect: () => {
-          load()
+          stopPolling()
+          load(filter === "unread", showAll ? 50 : 10)
           stompClient.subscribe(`/topic/notifications/${user.id}`, (message) => {
             try {
               const incoming = JSON.parse(message.body)
@@ -50,30 +68,29 @@ export default function NotificationBell() {
                 const exists = state.items.some((i) => i.id === incoming.id)
                 if (exists) return state
                 return {
-                  items: [{ ...incoming, read: Boolean(incoming.isRead), formattedTime: "Vừa xong" }, ...state.items].slice(0, 10),
+                  items: [{ ...incoming, read: Boolean(incoming.isRead), formattedTime: "Vừa xong" }, ...state.items].slice(0, showAll ? 50 : 10),
                   unreadCount: state.unreadCount + (incoming.isRead ? 0 : 1),
                   total: state.total + 1,
                 }
               })
             } catch {
-              load()
+              load(filter === "unread", showAll ? 50 : 10)
             }
           })
         },
+        onStompError: startPolling,
+        onWebSocketClose: startPolling,
       })
       stompClient.activate()
     } catch {
-      // Fallback polling nếu môi trường không hỗ trợ WebSocket
-      fallbackTimer = setInterval(() => {
-        if (localStorage.getItem("token")) load()
-      }, 30000)
+      startPolling()
     }
 
     return () => {
       if (stompClient) stompClient.deactivate()
-      if (fallbackTimer) clearInterval(fallbackTimer)
+      stopPolling()
     }
-  }, [load, user?.id])
+  }, [load, user?.id, filter, showAll])
 
   // Tự động đóng dropdown khi click ra ngoài
   useEffect(() => {
@@ -340,9 +357,17 @@ export default function NotificationBell() {
           </div>
 
           {/* FOOTER DROPDOWN */}
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-400">
-            <span>Tự động làm mới mỗi 30s</span>
-            <span>{items.length} thông báo</span>
+          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
+            <span>{items.length} / {total || items.length} thông báo</span>
+            {!showAll && (total > items.length || items.length >= 10) && (
+              <button
+                type="button"
+                onClick={() => setShowAll(true)}
+                className="font-semibold text-brand hover:underline cursor-pointer"
+              >
+                Xem tất cả
+              </button>
+            )}
           </div>
         </div>
       )}

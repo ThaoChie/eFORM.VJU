@@ -30,10 +30,13 @@ public class WorkflowController {
     @PreAuthorize("hasAnyRole('CLASS_LEADER', 'DEAN', 'ADMIN')")
     public ApiResponse<PageWrapper<WorkflowQueueItemResponse>> getPendingQueue(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "PENDING") String tab) {
         Long userId = SecurityUtils.getCurrentUserId();
-        Pageable pageable = PageRequest.of(page, size);
-        Page<WorkflowQueueItemResponse> result = workflowService.getPendingQueue(userId, pageable);
+        Pageable pageable = PageRequest.of(page, size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.ASC, "updatedAt"));
+        Page<WorkflowQueueItemResponse> result = "PROCESSED".equalsIgnoreCase(tab)
+                ? workflowService.getPendingQueue(userId, PageRequest.of(page, size), tab)
+                : workflowService.getPendingQueue(userId, pageable);
         return ApiResponse.success(new PageWrapper<>(result));
     }
 
@@ -42,6 +45,14 @@ public class WorkflowController {
     public ApiResponse<WorkflowDetailResponse> getFormDetail(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         return ApiResponse.success(workflowService.getFormDetail(userId, id));
+    }
+
+    @PostMapping("/{id}/class/draft")
+    @PreAuthorize("hasAnyRole('CLASS_LEADER', 'ADMIN')")
+    public ApiResponse<Void> saveClassReviewDraft(@PathVariable Long id, @RequestBody ClassApproveRequest request) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        workflowService.saveClassReviewDraft(userId, id, request);
+        return ApiResponse.success(null);
     }
 
     @PostMapping("/{id}/class/approve")
@@ -62,7 +73,7 @@ public class WorkflowController {
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasAnyRole('CLASS_LEADER', 'DEAN', 'ADMIN')")
-    public ApiResponse<Void> rejectForm(@PathVariable Long id, @RequestBody RejectRequest request) {
+    public ApiResponse<Void> rejectForm(@PathVariable Long id, @Valid @RequestBody RejectRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         workflowService.rejectForm(userId, id, request);
         return ApiResponse.success(null);

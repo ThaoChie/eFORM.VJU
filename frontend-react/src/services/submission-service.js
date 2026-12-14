@@ -332,7 +332,6 @@ export const submissionService = {
     const res = await client.delete("/editor/cancel-draft", { params: { semesterId } })
     return unwrap(res)
   },
-
   // Render bản xem trước PDF từ phôi Word qua dịch vụ backend (UC-STU-04)
   async previewPdf(payload) {
     const res = await client.post("/editor/preview-pdf", payload, {

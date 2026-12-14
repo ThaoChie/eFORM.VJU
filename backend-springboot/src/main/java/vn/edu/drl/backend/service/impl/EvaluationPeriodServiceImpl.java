@@ -615,11 +615,10 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             if (studentChanged) targetRoles.add(Role.STUDENT);
             if (studentChanged || classChanged) {
                 targetRoles.add(Role.CLASS_LEADER);
-                targetRoles.add(Role.CLASS_DEPUTY);
             }
             if (deanChanged) targetRoles.add(Role.DEAN);
             if (targetRoles.isEmpty()) {
-                targetRoles = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.CLASS_DEPUTY, Role.DEAN);
+                targetRoles = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.DEAN);
             }
 
             List<User> recipients = userRepository.findByRoleIn(targetRoles);

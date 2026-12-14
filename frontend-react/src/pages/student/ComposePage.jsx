@@ -86,6 +86,7 @@ export default function ComposePage() {
     removeProof,
     save,
     submit,
+    cancelDraft,
     hasSignature,
     studentSignature,
     classSignature,
@@ -356,13 +357,6 @@ export default function ComposePage() {
       errors.push("Tổng điểm tự chấm không được vượt quá 100 điểm.")
     }
 
-    // Luôn lưu nháp để bảo toàn 100% dữ liệu người dùng đã nhập
-    try {
-      await save()
-    } catch (saveErr) {
-      console.warn("Auto save draft before signature check failed:", saveErr)
-    }
-
     if (errors.length > 0) {
       setValidationErrors(errors)
       window.scrollTo({ top: 120, behavior: "smooth" })
@@ -370,6 +364,13 @@ export default function ComposePage() {
     }
 
     setValidationErrors([])
+
+    try {
+      await save()
+    } catch (saveErr) {
+      toast.error(saveErr.message || "Lỗi khi lưu nháp trước khi đẩy duyệt")
+      return
+    }
 
     // 2. Signature Check: Strictly verify if current student has their own enrolled signature
     if (!currentSignatureImg) {
@@ -1049,20 +1050,20 @@ export default function ComposePage() {
                           type="number"
                           min="0"
                           max={crit.maxScore}
-                          step="1"
+                          step="any"
                           onKeyDown={(e) => {
-                            if (["e", "E", "+", "-", ".", ","].includes(e.key)) {
+                            if (["e", "E", "+", "-"].includes(e.key)) {
                               e.preventDefault()
                             }
                           }}
                           disabled={isReadOnly}
                           value={currentScore}
                           onChange={(e) => {
-                            const val = e.target.value
+                            const val = e.target.value.replace(",", ".")
                             if (val === "") {
                               setScore(crit.fieldCode, "")
                             } else {
-                              const parsed = parseInt(val, 10)
+                              const parsed = parseFloat(val)
                               setScore(crit.fieldCode, isNaN(parsed) ? "" : parsed)
                             }
                           }}
