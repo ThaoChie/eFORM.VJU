@@ -114,6 +114,10 @@ export default function ReviewDetailPage() {
         setNotes(initialNotes)
         setIsDirty(false)
       } catch (err) {
+        if (err?.response?.status === 403) {
+          navigate("/403", { replace: true })
+          return
+        }
         console.error("Lỗi khi tải chi tiết phiếu:", err)
         toast.error(err.message || "Không thể tải chi tiết phiếu đánh giá")
       } finally {

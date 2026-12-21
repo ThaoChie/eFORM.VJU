@@ -80,6 +80,16 @@ client.interceptors.response.use(
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.location.href = '/login?expired=1';
       }
+    } else if (
+      error.response &&
+      error.response.status === 403 &&
+      error.config &&
+      String(error.config.method || '').toLowerCase() === 'get' &&
+      !String(error.config.url || '').includes('/auth/')
+    ) {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/403' && window.location.pathname !== '/login') {
+        window.location.href = '/403';
+      }
     }
     if (error.response && error.response.data && error.response.data.message) {
       error.message = error.response.data.message;
