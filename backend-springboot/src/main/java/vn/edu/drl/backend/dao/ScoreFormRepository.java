@@ -6,6 +6,7 @@ import java.util.Optional;
 
 public interface ScoreFormRepository extends JpaRepository<ScoreForm, Long> {
     Optional<ScoreForm> findByStudentIdAndSemesterId(Long studentId, Long semesterId);
+    Optional<ScoreForm> findByPdfHashSha256(String pdfHashSha256);
     org.springframework.data.domain.Page<ScoreForm> findByStatus(vn.edu.drl.backend.enu.ScoreFormStatus status, org.springframework.data.domain.Pageable pageable);
     org.springframework.data.domain.Page<ScoreForm> findByStatusAndStudentClassEntityId(vn.edu.drl.backend.enu.ScoreFormStatus status, Long classId, org.springframework.data.domain.Pageable pageable);
     org.springframework.data.domain.Page<ScoreForm> findByStatusAndStudentDepartmentId(vn.edu.drl.backend.enu.ScoreFormStatus status, Long deptId, org.springframework.data.domain.Pageable pageable);

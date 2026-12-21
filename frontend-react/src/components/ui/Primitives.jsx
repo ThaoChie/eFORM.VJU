@@ -25,6 +25,7 @@ export function Button({
   children,
   variant = "secondary",
   loading,
+  disabled,
   className = "",
   ...props
 }) {
@@ -37,7 +38,9 @@ export function Button({
   }
   return (
     <button
-      className={`inline-flex min-h-[40px] h-10 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs sm:text-sm font-medium transition disabled:opacity-45 select-none active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${styles[variant]} ${className}`}
+      disabled={Boolean(disabled || loading)}
+      aria-busy={Boolean(loading)}
+      className={`inline-flex min-h-[40px] h-10 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs sm:text-sm font-medium transition disabled:opacity-45 disabled:cursor-not-allowed select-none active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${styles[variant]} ${className}`}
       {...props}
     >
       {loading && <LoaderCircle className="size-4 animate-spin shrink-0" />}

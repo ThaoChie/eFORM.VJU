@@ -192,9 +192,11 @@ class WorkflowAndCoreControllersTest {
         mockMvc.perform(patch("/api/v1/notifications/read-all").with(authRole("STUDENT")).with(csrf())).andExpect(status().isOk());
 
         when(publicVerifyService.getVerifyInfo(1L)).thenReturn(new PublicVerifyResponse());
-        when(publicVerifyService.checkPdf(eq(1L), any())).thenReturn(true);
+        when(publicVerifyService.checkPdfDetailed(eq(1L), any())).thenReturn(Map.of("valid", true, "result", "Khớp", "uploadedHash", "h"));
+        when(publicVerifyService.checkPdfStandalone(any())).thenReturn(Map.of("valid", true, "result", "Khớp", "uploadedHash", "h"));
         mockMvc.perform(get("/api/v1/public/verify/1").with(authRole("STUDENT"))).andExpect(status().isOk());
-        mockMvc.perform(multipart("/api/v1/public/verify/1/check").file(new MockMultipartFile("file", "a.pdf", "application/pdf", "pdf".getBytes())).with(authRole("STUDENT")).with(csrf())).andExpect(status().isOk());
+        mockMvc.perform(multipart("/api/v1/public/verify/1/check").file(new MockMultipartFile("file", "a.pdf", "application/pdf", "%PDF-1.4".getBytes())).with(authRole("STUDENT")).with(csrf())).andExpect(status().isOk());
+        mockMvc.perform(multipart("/api/v1/public/verify/check").file(new MockMultipartFile("file", "a.pdf", "application/pdf", "%PDF-1.4".getBytes())).with(authRole("STUDENT")).with(csrf())).andExpect(status().isOk());
 
         when(reportService.getAggregate(any(), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(new PageImpl<>(List.of()));
         when(reportService.exportExcel(any(), any(), any(), any(), any())).thenReturn(new ByteArrayInputStream("xlsx".getBytes()));

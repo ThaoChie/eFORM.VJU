@@ -20,8 +20,15 @@ public class PublicVerifyController {
     }
 
     @PostMapping("/{scoreFormId}/check")
-    public ApiResponse<String> checkPdf(@PathVariable Long scoreFormId, @RequestParam("file") MultipartFile file) throws Exception {
-        boolean match = verifyService.checkPdf(scoreFormId, file);
-        return ApiResponse.success(match ? "Khớp" : "Không khớp");
+    public ApiResponse<java.util.Map<String, Object>> checkPdf(
+            @PathVariable Long scoreFormId,
+            @RequestParam(value = "file", required = false) MultipartFile file) throws Exception {
+        return ApiResponse.success(verifyService.checkPdfDetailed(scoreFormId, file));
+    }
+
+    @PostMapping("/check")
+    public ApiResponse<java.util.Map<String, Object>> checkPdfStandalone(
+            @RequestParam(value = "file", required = false) MultipartFile file) throws Exception {
+        return ApiResponse.success(verifyService.checkPdfStandalone(file));
     }
 }

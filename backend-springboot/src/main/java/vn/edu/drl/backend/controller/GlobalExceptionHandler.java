@@ -55,19 +55,52 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error("DUPLICATE_DATA", msg), HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadable(org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        return new ResponseEntity<>(ApiResponse.error("INVALID_JSON", "Dữ liệu gửi lên không đúng định dạng JSON hợp lệ."), HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentTypeMismatch(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return new ResponseEntity<>(ApiResponse.error("INVALID_PARAMETER", "Tham số truyền vào không đúng định dạng."), HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler({
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.multipart.MultipartException.class
+    })
+    public ResponseEntity<ApiResponse<Void>> handleMissingPartOrMultipart(Exception ex) {
+        return new ResponseEntity<>(ApiResponse.error("ERR-045", "ERR-045: Vui lòng đính kèm tệp hợp lệ và đầy đủ tham số yêu cầu."), HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        return new ResponseEntity<>(ApiResponse.error("METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ."), HttpStatus.METHOD_NOT_ALLOWED);
+    }
+
+    @ExceptionHandler(java.util.NoSuchElementException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(java.util.NoSuchElementException ex) {
+        String msg = sanitizeMessage(ex.getMessage(), "Không tìm thấy dữ liệu yêu cầu.");
+        return new ResponseEntity<>(ApiResponse.error("NOT_FOUND", msg), HttpStatus.NOT_FOUND);
+    }
+
     @ExceptionHandler({RuntimeException.class, vn.edu.drl.backend.exception.BusinessException.class})
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(RuntimeException ex) {
         String msg = ex.getMessage();
+        if (msg != null && msg.equalsIgnoreCase("UNAUTHORIZED")) {
+            return new ResponseEntity<>(ApiResponse.error("ERR-005", "ERR-005: Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại."), HttpStatus.UNAUTHORIZED);
+        }
         if (msg != null && (msg.contains("403") || msg.contains("FORBIDDEN") || msg.contains("Forbidden"))) {
-            return new ResponseEntity<>(ApiResponse.error("FORBIDDEN", msg.replace("403 Forbidden: ", "").replace("403: ", "")), HttpStatus.FORBIDDEN);
+            return new ResponseEntity<>(ApiResponse.error("FORBIDDEN", sanitizeMessage(msg.replace("403 Forbidden: ", "").replace("403: ", ""), "Không đủ quyền truy cập.")), HttpStatus.FORBIDDEN);
         }
         if (msg != null && msg.contains("409")) {
-            return new ResponseEntity<>(ApiResponse.error("CONFLICT", msg.replace("409 CONFLICT: ", "")), HttpStatus.CONFLICT);
+            return new ResponseEntity<>(ApiResponse.error("CONFLICT", sanitizeMessage(msg.replace("409 CONFLICT: ", ""), "Dữ liệu xung đột.")), HttpStatus.CONFLICT);
         }
         if (msg != null && msg.contains("422")) {
-            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", msg.replace("422: ", "")), HttpStatus.UNPROCESSABLE_ENTITY);
+            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", sanitizeMessage(msg.replace("422: ", ""), "Chuyển đổi trạng thái không hợp lệ.")), HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        return new ResponseEntity<>(ApiResponse.error("BAD_REQUEST", ex.getMessage()), HttpStatus.BAD_REQUEST);
+        return new ResponseEntity<>(ApiResponse.error("BAD_REQUEST", sanitizeMessage(msg, "Yêu cầu không hợp lệ.")), HttpStatus.BAD_REQUEST);
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
@@ -79,11 +112,25 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex) {
         String message = ex.getMessage();
         if (message != null && message.contains("409")) {
-            return new ResponseEntity<>(ApiResponse.error("FORM_LOCKED", message), HttpStatus.CONFLICT);
+            return new ResponseEntity<>(ApiResponse.error("FORM_LOCKED", sanitizeMessage(message, "Phiếu đã bị khóa.")), HttpStatus.CONFLICT);
         }
         if (message != null && message.contains("422")) {
-            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", message), HttpStatus.UNPROCESSABLE_ENTITY);
+            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", sanitizeMessage(message, "Thao tác không hợp lệ.")), HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        return new ResponseEntity<>(ApiResponse.error("INTERNAL_ERROR", "Lỗi máy chủ nội bộ" + (message != null && !message.isEmpty() ? ": " + message : "")), HttpStatus.INTERNAL_SERVER_ERROR);
+        return new ResponseEntity<>(ApiResponse.error("INTERNAL_ERROR", "Lỗi máy chủ nội bộ. Vui lòng thử lại sau."), HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    private String sanitizeMessage(String raw, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String lower = raw.toLowerCase();
+        if (lower.contains("java.") || lower.contains("javax.") || lower.contains("jakarta.")
+                || lower.contains("org.springframework") || lower.contains("com.fasterxml.jackson")
+                || lower.contains("json parse error") || lower.contains("unexpected character")
+                || lower.contains("hibernate") || lower.contains("jdbc") || lower.contains("sql")) {
+            return fallback;
+        }
+        return raw;
     }
 }

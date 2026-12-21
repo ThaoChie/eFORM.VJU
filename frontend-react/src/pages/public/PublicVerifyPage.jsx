@@ -68,12 +68,8 @@ export default function PublicVerifyPage() {
 
   const handleCheckIntegrity = async () => {
     const targetId = id || lookupId.trim()
-    if (!targetId) {
-      toast.error("Vui lòng nhập mã phiếu trước khi kiểm tra file PDF.")
-      return
-    }
     if (!selectedFile) {
-      toast.error("Vui lòng chọn file PDF cần kiểm tra.")
+      toast.error("ERR-045: Vui lòng chọn file PDF cần kiểm tra.")
       return
     }
     setCheckingPdf(true)
@@ -81,10 +77,17 @@ export default function PublicVerifyPage() {
     try {
       const formData = new FormData()
       formData.append("file", selectedFile)
-      const res = await client.post(`/public/verify/${targetId}/check`, formData, {
+      const endpoint = targetId
+        ? `/public/verify/${encodeURIComponent(targetId)}/check`
+        : `/public/verify/check`
+      const res = await client.post(endpoint, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       })
-      setCheckResult(res)
+      if (typeof res === "string") {
+        setCheckResult({ valid: res === "Khớp" })
+      } else {
+        setCheckResult(res)
+      }
     } catch (err) {
       toast.error(err.message || "Không thể đối chiếu toàn vẹn file PDF.")
     } finally {

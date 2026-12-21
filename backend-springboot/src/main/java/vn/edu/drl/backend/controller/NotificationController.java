@@ -2,6 +2,7 @@ package vn.edu.drl.backend.controller;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
 import vn.edu.drl.backend.security.SecurityUtils;
@@ -11,6 +12,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/notifications")
+@PreAuthorize("isAuthenticated()")
 @RequiredArgsConstructor
 public class NotificationController {
     private final NotificationService notificationService;

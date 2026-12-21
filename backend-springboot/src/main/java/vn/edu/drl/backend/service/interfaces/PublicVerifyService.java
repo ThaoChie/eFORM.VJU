@@ -11,4 +11,6 @@ import vn.edu.drl.backend.service.engine.PdfHashEngine;
 public interface PublicVerifyService {
     PublicVerifyResponse getVerifyInfo(Long scoreFormId);
     boolean checkPdf(Long scoreFormId, MultipartFile file) throws Exception;
+    java.util.Map<String, Object> checkPdfDetailed(Long scoreFormId, MultipartFile file) throws Exception;
+    java.util.Map<String, Object> checkPdfStandalone(MultipartFile file) throws Exception;
 }

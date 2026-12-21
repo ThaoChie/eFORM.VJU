@@ -23,18 +23,21 @@ public class AuthController {
     private final AuthService authService;
 
     @PostMapping("/login")
-    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         try {
-            return ApiResponse.success(authService.login(request));
+            return ResponseEntity.ok(ApiResponse.success(authService.login(request)));
         } catch (RuntimeException ex) {
             String msg = ex.getMessage();
             if (msg != null && (msg.startsWith("ACCOUNT_DISABLED") || msg.contains("vô hiệu hóa"))) {
-                return ApiResponse.error("ACCOUNT_DISABLED", "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.error("ERR-003", "ERR-003: Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên."));
             }
             if (msg != null && (msg.startsWith("FORBIDDEN") || msg.contains("bị khóa"))) {
-                return ApiResponse.error("FORBIDDEN", "Tài khoản đã bị vô hiệu hóa hoặc bị khóa.");
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.error("ERR-003", "ERR-003: Tài khoản đã bị vô hiệu hóa hoặc bị khóa."));
             }
-            return ApiResponse.error("UNAUTHORIZED", "Sai email hoặc mật khẩu");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error("ERR-002", "ERR-002: Email hoặc mật khẩu không chính xác."));
         }
     }
 
