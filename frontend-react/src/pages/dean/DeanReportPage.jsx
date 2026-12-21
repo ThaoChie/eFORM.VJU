@@ -1,11 +1,11 @@
-import { FileDown, Eye, Search, FileText } from "lucide-react"
-import { useState, useEffect } from "react"
+import { FileDown, Lock } from "lucide-react"
+import { useState, useEffect, useMemo } from "react"
 import { toast } from "react-hot-toast"
+import { useAuthStore } from "../../stores/useAuthStore"
 import {
   ActionViewButton,
   Button,
   FilterBar,
-  Input,
   PageTitle,
   Pagination,
   Select,
@@ -15,6 +15,7 @@ import PdfViewer from "../../components/ui/PdfViewer"
 import { client } from "../../lib/axios/client"
 
 export default function DeanReportPage({ school = false }) {
+  const currentUser = useAuthStore((s) => s.user)
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
@@ -37,6 +38,8 @@ export default function DeanReportPage({ school = false }) {
   const [classId, setClassId] = useState("")
   const [deptId, setDeptId] = useState("")
   const [semesterId, setSemesterId] = useState("")
+  const [academicCohort, setAcademicCohort] = useState("")
+  const [rankingFilter, setRankingFilter] = useState("")
 
   // Fetch initial dropdown metadata
   useEffect(() => {
@@ -48,7 +51,17 @@ export default function DeanReportPage({ school = false }) {
           client.get("/semesters"),
         ])
         if (clsRes.status === "fulfilled" && clsRes.value) {
-          setClasses(Array.isArray(clsRes.value) ? clsRes.value : clsRes.value.content || [])
+          const allClasses = Array.isArray(clsRes.value) ? clsRes.value : clsRes.value.content || []
+          if (!school && currentUser?.departmentId) {
+            setClasses(
+              allClasses.filter(
+                (c) =>
+                  String(c.departmentId || c.department?.id || "") === String(currentUser.departmentId)
+              )
+            )
+          } else {
+            setClasses(allClasses)
+          }
         }
         if (deptRes.status === "fulfilled" && deptRes.value) {
           setDepartments(Array.isArray(deptRes.value) ? deptRes.value : deptRes.value.content || [])
@@ -64,17 +77,25 @@ export default function DeanReportPage({ school = false }) {
   }, [])
 
   // Fetch report data
-  const fetchReport = async () => {
+  const fetchReport = async (overrides = {}) => {
     setLoading(true)
     try {
+      const p = overrides.page ?? page
+      const kw = overrides.keyword ?? keyword
+      const cId = overrides.classId ?? classId
+      const dId = overrides.deptId ?? deptId
+      const sId = overrides.semesterId ?? semesterId
+      const cohort = overrides.academicCohort ?? academicCohort
+
       const params = {
-        page: page - 1,
+        page: p - 1,
         size: pageSize,
       }
-      if (keyword.trim()) params.studentCode = keyword.trim()
-      if (classId) params.classId = classId
-      if (school && deptId) params.deptId = deptId
-      if (semesterId) params.semesterId = semesterId
+      if (kw.trim()) params.studentCode = kw.trim()
+      if (cId) params.classId = cId
+      if (school && dId) params.deptId = dId
+      if (sId) params.semesterId = sId
+      if (cohort) params.academicCohort = cohort
 
       const res = await client.get("/reports/aggregate", { params })
       const content = res?.content || (Array.isArray(res) ? res : [])
@@ -91,7 +112,19 @@ export default function DeanReportPage({ school = false }) {
 
   useEffect(() => {
     fetchReport()
-  }, [page, pageSize, classId, deptId, semesterId])
+  }, [page, pageSize, classId, deptId, semesterId, academicCohort])
+
+  const cohortOptions = useMemo(() => {
+    const set = new Set(["2022 - 2026", "2023 - 2027", "2024 - 2028", "2025 - 2029"])
+    classes.forEach((c) => c.academicCohort && set.add(c.academicCohort))
+    data.forEach((d) => d.academicCohort && set.add(d.academicCohort))
+    return Array.from(set)
+  }, [classes, data])
+
+  const filteredData = useMemo(() => {
+    if (!rankingFilter) return data
+    return data.filter((r) => (r.ranking || "").toLowerCase() === rankingFilter.toLowerCase())
+  }, [data, rankingFilter])
 
   const handleSearchSubmit = (e) => {
     e?.preventDefault?.()
@@ -99,7 +132,7 @@ export default function DeanReportPage({ school = false }) {
     fetchReport()
   }
 
-  // Export Excel
+  // Export Excel (gọi qua axios client trỏ đúng backend API origin + Authorization header)
   const handleExportExcel = async () => {
     setExporting(true)
     try {
@@ -108,19 +141,13 @@ export default function DeanReportPage({ school = false }) {
       if (classId) params.classId = classId
       if (school && deptId) params.deptId = deptId
       if (semesterId) params.semesterId = semesterId
+      if (academicCohort) params.academicCohort = academicCohort
 
-      const queryStr = new URLSearchParams(params).toString()
-      const exportUrl = `/api/v1/reports/export-excel${queryStr ? "?" + queryStr : ""}`
-
-      const token = localStorage.getItem("token")
-      const response = await fetch(exportUrl, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+      const res = await client.get("/reports/export-excel", {
+        params,
+        responseType: "blob",
       })
-      if (!response.ok) throw new Error("Xuất Excel thất bại")
-
-      const blob = await response.blob()
+      const blob = res?.data instanceof Blob ? res.data : new Blob([res])
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
@@ -137,9 +164,13 @@ export default function DeanReportPage({ school = false }) {
     }
   }
 
-  // View PDF
+  // View PDF (chỉ mở được với phiếu DEAN_APPROVED và luôn lấy Presigned URL từ backend)
   const handleViewPdf = async (row) => {
-    if (row.pdfFileUrl) {
+    if (row.status !== "DEAN_APPROVED") {
+      toast.error("ERR-046: Phiếu chưa được Trưởng khoa ký duyệt hoàn tất.")
+      return
+    }
+    if (row.pdfFileUrl && (row.pdfFileUrl.startsWith("http://") || row.pdfFileUrl.startsWith("https://"))) {
       setActivePdfUrl(row.pdfFileUrl)
       setSelectedFormForPdf(row)
       return
@@ -154,7 +185,7 @@ export default function DeanReportPage({ school = false }) {
         toast.error("Phiếu này chưa hoàn tất xuất bản file PDF đã ký.")
       }
     } catch (e) {
-      toast.error("Biểu mẫu chưa có file PDF hoàn thiện hoặc chưa ký số đủ các cấp.")
+      toast.error(e?.response?.data?.message || "Biểu mẫu chưa có file PDF hoàn thiện hoặc chưa ký số đủ các cấp.")
     }
   }
 
@@ -181,6 +212,8 @@ export default function DeanReportPage({ school = false }) {
         if (classId) extraCount++;
         if (school && deptId) extraCount++;
         if (semesterId) extraCount++;
+        if (academicCohort) extraCount++;
+        if (rankingFilter) extraCount++;
 
         return (
           <FilterBar
@@ -193,11 +226,13 @@ export default function DeanReportPage({ school = false }) {
               setClassId("")
               if (school) setDeptId("")
               setSemesterId("")
+              setAcademicCohort("")
+              setRankingFilter("")
               setPage(1)
-              fetchReport({ page: 1, keyword: "", classId: "", deptId: "", semesterId: "" })
+              fetchReport({ page: 1, keyword: "", classId: "", deptId: "", semesterId: "", academicCohort: "" })
             }}
             extraFilterCount={extraCount}
-            cols={school ? 3 : 2}
+            cols={school ? 5 : 4}
           >
             <Select
               label="Lớp"
@@ -248,6 +283,35 @@ export default function DeanReportPage({ school = false }) {
                 </option>
               ))}
             </Select>
+
+            <Select
+              label="Niên khóa"
+              value={academicCohort}
+              onChange={(e) => {
+                setAcademicCohort(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="">Tất cả niên khóa</option>
+              {cohortOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              label="Xếp loại"
+              value={rankingFilter}
+              onChange={(e) => setRankingFilter(e.target.value)}
+            >
+              <option value="">Tất cả xếp loại</option>
+              {["Xuất sắc", "Tốt", "Khá", "Trung bình", "Yếu", "Kém"].map((rk) => (
+                <option key={rk} value={rk}>
+                  {rk}
+                </option>
+              ))}
+            </Select>
           </FilterBar>
         );
       })()}
@@ -255,7 +319,7 @@ export default function DeanReportPage({ school = false }) {
       <div className="mt-4">
         <Table
           loading={loading}
-          rows={data}
+          rows={filteredData}
           columns={[
             {
               key: "stt",
@@ -319,14 +383,27 @@ export default function DeanReportPage({ school = false }) {
             {
               key: "pdf",
               title: "Thao tác",
-              render: (r) => (
-                <div className="flex items-center gap-1">
-                  <ActionViewButton
-                    label="Xem PDF biểu mẫu"
-                    onClick={() => handleViewPdf(r)}
-                  />
-                </div>
-              ),
+              render: (r) => {
+                const isSigned = r.status === "DEAN_APPROVED"
+                return (
+                  <div className="flex items-center gap-1">
+                    {isSigned ? (
+                      <ActionViewButton
+                        label="Xem PDF biểu mẫu đã ký"
+                        onClick={() => handleViewPdf(r)}
+                      />
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-400 cursor-not-allowed"
+                        title="Chỉ xem được PDF sau khi Trưởng khoa đã ký duyệt hoàn tất"
+                      >
+                        <Lock className="size-3" />
+                        Chưa ký
+                      </span>
+                    )}
+                  </div>
+                )
+              },
             },
           ]}
         />

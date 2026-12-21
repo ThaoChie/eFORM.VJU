@@ -350,7 +350,57 @@ export default function PdfViewer({
   deanSignature = null,
   classLeaderName = null,
   deanName = null,
+  previewPdfUrl = null,
+  previewLoading = false,
+  previewError = null,
+  onRetryPreview = null,
+  pdfUrl = null,
+  fileName = null,
+  onClose = null,
 }) {
+  if (pdfUrl) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl border border-slate-200">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-800 truncate">
+                {fileName || "Bản PDF chính thức đã ký số (DocMDP P=1)"}
+              </h3>
+              <p className="text-[11px] text-emerald-700 font-medium">
+                ✓ Tài liệu đã được ký số xác thực và niêm phong toàn vẹn trên kho lưu trữ
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={fileName || "phieu_drl.pdf"}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Mở / Tải PDF
+              </a>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              )}
+            </div>
+          </div>
+          <iframe
+            title={fileName || "PDF đã ký số"}
+            src={pdfUrl}
+            className="flex-1 w-full bg-slate-200"
+          />
+        </div>
+      </div>
+    )
+  }
   const [zoom, setZoom] = useState(85)
   // Page mode: 1 (Trang 1), 2 (Trang 2), "ALL" (Hiển thị cả 2 trang A4)
   const [pageView, setPageView] = useState("ALL")
@@ -595,6 +645,11 @@ export default function PdfViewer({
           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
             {official ? "Bản chính thức" : "Bản xem trước"}
           </span>
+          {!official && previewLoading && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+              Đang cập nhật...
+            </span>
+          )}
         </div>
 
         {/* PHÂN TRANG VÀ CHỌN TRANG */}
@@ -656,8 +711,31 @@ export default function PdfViewer({
         </div>
       </div>
 
+      {!official && previewError && (
+        <div className="flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <span>{previewError}</span>
+          {onRetryPreview && (
+            <button
+              type="button"
+              onClick={onRetryPreview}
+              className="shrink-0 font-semibold text-rose-700 underline hover:text-rose-900 cursor-pointer"
+            >
+              Thử lại
+            </button>
+          )}
+        </div>
+      )}
+
       {/* PAPER CANVAS CONTAINER */}
       <div className="flex flex-col items-center overflow-auto p-4 sm:p-6 bg-slate-300/60 max-h-[750px] space-y-6">
+        {!official && previewPdfUrl ? (
+          <iframe
+            title="Bản xem trước PDF từ phôi Word"
+            src={`${previewPdfUrl}#toolbar=0&navpanes=0&scrollbar=1`}
+            className="w-full h-[700px] rounded-lg border border-slate-300 bg-white shadow-xl"
+          />
+        ) : (
+          <>
         {/* ===================== TRANG 1 ===================== */}
         {(pageView === 1 || pageView === "ALL") && (
           <div
@@ -942,6 +1020,8 @@ export default function PdfViewer({
               </table>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

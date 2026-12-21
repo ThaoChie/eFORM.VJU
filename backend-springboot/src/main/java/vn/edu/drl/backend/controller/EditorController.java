@@ -134,4 +134,24 @@ public class EditorController {
         editorService.cancelDraft(userId, semesterId);
         return ApiResponse.success(null);
     }
+
+    @PostMapping(value = "/preview-pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER')")
+    public ResponseEntity<byte[]> previewPdf(@RequestBody java.util.Map<String, Object> body) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        Long semesterId = body.get("semesterId") != null ? Long.valueOf(String.valueOf(body.get("semesterId"))) : null;
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> scores = body.get("scores") instanceof java.util.Map
+                ? (java.util.Map<String, Object>) body.get("scores")
+                : java.util.Collections.emptyMap();
+        java.math.BigDecimal studentTotal = body.get("studentTotal") != null
+                ? new java.math.BigDecimal(String.valueOf(body.get("studentTotal")))
+                : java.math.BigDecimal.ZERO;
+
+        byte[] pdfBytes = editorService.renderPreviewPdf(userId, semesterId, scores, studentTotal);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"preview.pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdfBytes);
+    }
 }

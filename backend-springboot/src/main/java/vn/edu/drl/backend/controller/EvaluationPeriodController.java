@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
+import vn.edu.drl.backend.Wrapper.PageWrapper;
 import vn.edu.drl.backend.dto.request.EvaluationPeriodRequest;
 import vn.edu.drl.backend.dto.request.ExtendDeadlineRequest;
 import vn.edu.drl.backend.dto.response.EvaluationPeriodFormOptionsResponse;
@@ -24,11 +25,18 @@ public class EvaluationPeriodController {
     // Admin endpoints (UC018)
     @GetMapping("/api/v1/admin/evaluation-periods")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<List<EvaluationPeriodResponse>> searchPeriods(
+    public ApiResponse<?> searchPeriods(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long semesterId,
-            @RequestParam(required = false) EvaluationPeriodStatus status
+            @RequestParam(required = false) EvaluationPeriodStatus status,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size
     ) {
+        if (page != null || size != null) {
+            int p = page != null ? Math.max(page, 0) : 0;
+            int s = (size != null && size > 0) ? size : 10;
+            return ApiResponse.success(evaluationPeriodService.searchPeriodsPaged(keyword, semesterId, status, p, s));
+        }
         return ApiResponse.success(evaluationPeriodService.searchPeriods(keyword, semesterId, status));
     }
 

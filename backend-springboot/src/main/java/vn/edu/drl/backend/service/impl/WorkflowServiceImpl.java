@@ -125,16 +125,10 @@ public class WorkflowServiceImpl implements WorkflowService {
             }
         } else if (user.getRole() == Role.DEAN) {
             Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
-            if (deptId != null) {
-                forms = scoreFormRepository.findByStatusAndStudentDepartmentId(ScoreFormStatus.CLASS_APPROVED, deptId, pageable);
-                if (forms.isEmpty()) {
-                    Page<ScoreForm> allClassApproved = scoreFormRepository.findByStatus(ScoreFormStatus.CLASS_APPROVED, pageable);
-                    if (!allClassApproved.isEmpty()) {
-                        forms = allClassApproved;
-                    }
-                }
+            if (deptId == null) {
+                forms = Page.empty(pageable);
             } else {
-                forms = scoreFormRepository.findByStatus(ScoreFormStatus.CLASS_APPROVED, pageable);
+                forms = scoreFormRepository.findByStatusAndStudentDepartmentId(ScoreFormStatus.CLASS_APPROVED, deptId, pageable);
             }
         } else if (user.getRole() == Role.ADMIN) {
             forms = scoreFormRepository.findAll(pageable);
@@ -416,12 +410,12 @@ public class WorkflowServiceImpl implements WorkflowService {
                 throw new vn.edu.drl.backend.exception.BusinessException("ERR-026: Vui lòng nhập nhận xét đánh giá từ 10 đến 1.000 ký tự.");
             }
         }
-
         List<ScoreFormDetail> details = applyClassDetailUpdates(formId, request);
-        String layoutJson = form.getFormVersion() != null ? form.getFormVersion().getTemplateLayoutJson() : null;
-        BigDecimal classTotal = ScoreCalculationUtils.calculateClampedTotal(layoutJson, details, true);
-        
-        if (classTotal.compareTo(new BigDecimal("100")) > 0) throw new RuntimeException("Total exceeded 100");
+        BigDecimal classTotal = vn.edu.drl.backend.service.engine.ScoreCalculationEngine.calculateClampedTotal(
+                form.getFormVersion(),
+                details,
+                d -> d.getClassScore() != null ? d.getClassScore() : (d.getStudentScore() != null ? d.getStudentScore() : BigDecimal.ZERO)
+        );
 
         String studentSig = (form.getStudent() != null) ? form.getStudent().getSignatureSpecimenUrl() : null;
         String clSig = request != null ? request.getSignatureBase64() : null;
@@ -597,13 +591,12 @@ public class WorkflowServiceImpl implements WorkflowService {
         Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
 
         List<ClassEntity> classes;
-        if (user.getRole() == Role.ADMIN || deptId == null) {
+        if (user.getRole() == Role.ADMIN) {
             classes = classRepository.findAll();
+        } else if (deptId == null) {
+            return Collections.emptyList();
         } else {
             classes = classRepository.findByDepartmentId(deptId);
-            if (classes.isEmpty()) {
-                classes = classRepository.findAll();
-            }
         }
 
         List<vn.edu.drl.backend.dto.response.DeanBatchResponse> batches = new ArrayList<>();
@@ -639,23 +632,26 @@ public class WorkflowServiceImpl implements WorkflowService {
             long done = statusCounts.getOrDefault(ScoreFormStatus.DEAN_APPROVED, 0L);
             long submitted = statusCounts.getOrDefault(ScoreFormStatus.SUBMITTED, 0L);
 
+            if (pending == 0 && done == 0) {
+                continue;
+            }
+
             String reviewer = classLeaderMap.getOrDefault(c.getId(), "Cán bộ lớp");
 
             String status;
-            if (pending > 0) {
-                status = "Chờ khoa duyệt";
-            } else if (done > 0) {
-                status = "Hoàn tất";
-            } else if (submitted > 0) {
-                status = "Chờ lớp thẩm định";
+            if (pending > 0 && done > 0) {
+                status = "Hoàn tất một phần";
+            } else if (pending > 0) {
+                status = "Chưa ký";
             } else {
-                status = "Chưa có phiếu";
+                status = "Hoàn tất";
             }
 
             batches.add(vn.edu.drl.backend.dto.response.DeanBatchResponse.builder()
                     .id(c.getId())
                     .classCode(c.getClassCode())
                     .className(c.getClassName())
+                    .academicCohort(c.getAcademicCohort())
                     .size(size)
                     .pending(pending)
                     .done(done)
@@ -679,6 +675,9 @@ public class WorkflowServiceImpl implements WorkflowService {
         Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
 
         List<ScoreForm> forms;
+        if (user.getRole() == Role.DEAN && deptId == null) {
+            return Collections.emptyList();
+        }
         if ("all".equalsIgnoreCase(classIdStr)) {
             if (deptId != null && user.getRole() == Role.DEAN) {
                 forms = scoreFormRepository.findByStudentDepartmentIdWithStudentAndClass(deptId);
@@ -694,20 +693,25 @@ public class WorkflowServiceImpl implements WorkflowService {
                 cId = Long.parseLong(classIdStr);
             } catch (Exception ignored) {}
 
+            ClassEntity targetClass = null;
             if (cId != null) {
-                forms = scoreFormRepository.findByStudentClassEntityIdWithStudentAndClass(cId);
-                if (forms.isEmpty()) {
-                    forms = scoreFormRepository.findByStudentClassEntityId(cId);
-                }
+                targetClass = classRepository.findById(cId).orElse(null);
             } else {
-                Optional<ClassEntity> optClass = classRepository.findByClassCode(classIdStr);
-                if (optClass.isPresent()) {
-                    forms = scoreFormRepository.findByStudentClassEntityIdWithStudentAndClass(optClass.get().getId());
-                    if (forms.isEmpty()) {
-                        forms = scoreFormRepository.findByStudentClassEntityId(optClass.get().getId());
+                targetClass = classRepository.findByClassCode(classIdStr).orElse(null);
+            }
+
+            if (targetClass == null) {
+                forms = Collections.emptyList();
+            } else {
+                if (user.getRole() == Role.DEAN) {
+                    Long classDeptId = targetClass.getDepartment() != null ? targetClass.getDepartment().getId() : null;
+                    if (!deptId.equals(classDeptId)) {
+                        throw new org.springframework.security.access.AccessDeniedException("ERR-006: Không có quyền truy cập lô lớp của khoa khác.");
                     }
-                } else {
-                    forms = Collections.emptyList();
+                }
+                forms = scoreFormRepository.findByStudentClassEntityIdWithStudentAndClass(targetClass.getId());
+                if (forms.isEmpty()) {
+                    forms = scoreFormRepository.findByStudentClassEntityId(targetClass.getId());
                 }
             }
         }

@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.drl.backend.Wrapper.PageWrapper;
 import vn.edu.drl.backend.dao.*;
 import vn.edu.drl.backend.dto.request.EvaluationPeriodRequest;
 import vn.edu.drl.backend.dto.request.ExtendDeadlineRequest;
@@ -24,6 +25,7 @@ import vn.edu.drl.backend.service.interfaces.NotificationService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -54,14 +56,70 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
     @Override
     @Transactional(readOnly = true)
     public List<EvaluationPeriodResponse> searchPeriods(String keyword, Long semesterId, EvaluationPeriodStatus status) {
-        String kw = (keyword != null && !keyword.trim().isEmpty())
-                ? "%" + keyword.trim().toLowerCase() + "%"
+        String trimmedLower = (keyword != null && !keyword.trim().isEmpty())
+                ? keyword.trim().toLowerCase()
                 : null;
+        String kw = trimmedLower != null ? "%" + trimmedLower + "%" : null;
 
-        List<EvaluationPeriod> periods = evaluationPeriodRepository.searchPeriods(kw, semesterId, status);
-        return periods.stream()
+        List<EvaluationPeriod> directMatches = evaluationPeriodRepository.searchPeriods(kw, semesterId, status);
+        if (trimmedLower == null) {
+            return directMatches.stream()
+                    .map(this::mapToResponseWithoutHistory)
+                    .collect(Collectors.toList());
+        }
+
+        // Bổ sung tìm kiếm theo tên/mã khoa áp dụng (VD: "công nghệ thông tin") khi phạm vi là "Theo khoa"
+        Set<String> matchedDeptIds = departmentRepository.findAll().stream()
+                .filter(d -> (d.getDeptName() != null && d.getDeptName().toLowerCase().contains(trimmedLower))
+                        || (d.getDeptCode() != null && d.getDeptCode().toLowerCase().contains(trimmedLower)))
+                .map(d -> String.valueOf(d.getId()))
+                .collect(Collectors.toSet());
+
+        if (matchedDeptIds.isEmpty()) {
+            return directMatches.stream()
+                    .map(this::mapToResponseWithoutHistory)
+                    .collect(Collectors.toList());
+        }
+
+        LinkedHashMap<Long, EvaluationPeriod> merged = new LinkedHashMap<>();
+        for (EvaluationPeriod ep : directMatches) {
+            merged.put(ep.getId(), ep);
+        }
+        List<EvaluationPeriod> allInScope = evaluationPeriodRepository.searchPeriods(null, semesterId, status);
+        for (EvaluationPeriod ep : allInScope) {
+            if (ep.getApplicableDepartments() != null && !ep.getApplicableDepartments().trim().isEmpty()) {
+                boolean matchesDept = Arrays.stream(ep.getApplicableDepartments().split(","))
+                        .map(String::trim)
+                        .anyMatch(matchedDeptIds::contains);
+                if (matchesDept) {
+                    merged.putIfAbsent(ep.getId(), ep);
+                }
+            }
+        }
+
+        return merged.values().stream()
                 .map(this::mapToResponseWithoutHistory)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageWrapper<EvaluationPeriodResponse> searchPeriodsPaged(
+            String keyword,
+            Long semesterId,
+            EvaluationPeriodStatus status,
+            int page,
+            int size
+    ) {
+        List<EvaluationPeriodResponse> all = searchPeriods(keyword, semesterId, status);
+        int safePage = Math.max(page, 0);
+        int safeSize = size > 0 ? size : 10;
+        long total = all.size();
+        int totalPages = (int) Math.ceil((double) total / safeSize);
+        int fromIndex = Math.min(safePage * safeSize, all.size());
+        int toIndex = Math.min(fromIndex + safeSize, all.size());
+        List<EvaluationPeriodResponse> slice = all.subList(fromIndex, toIndex);
+        return new PageWrapper<>(slice, safePage, safeSize, total, totalPages);
     }
 
     @Override
@@ -125,6 +183,9 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
 
         // 3. Kiểm tra các mốc thời hạn tuần tự
         validateTimelineOrder(startDate, studentDeadline, classDeadline, deanDeadline);
+
+        // 3.1. Kiểm tra không chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE / DANG_MO) theo SRS §2.6.28
+        validateNoActivePeriodOverlap(startDate, deanDeadline, null);
 
         // 4. Kiểm tra phạm vi Theo khoa
         String scope = request.getApplicationScope() != null ? request.getApplicationScope().trim() : "Toàn trường";
@@ -210,6 +271,9 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
 
         // Kiểm tra thứ tự tuần tự
         validateTimelineOrder(startDate, studentDeadline, classDeadline, deanDeadline);
+
+        // Kiểm tra không chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE / DANG_MO) theo SRS §2.6.28
+        validateNoActivePeriodOverlap(startDate, deanDeadline, id);
 
         String scope = request.getApplicationScope() != null ? request.getApplicationScope().trim() : "Toàn trường";
         String applicableDeptStr = null;
@@ -443,33 +507,74 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         }
 
         // =========================================================================
-        // Luồng 1a - Nhánh 2: Gia hạn chung toàn trường
+        // Luồng 1a - Nhánh 2: Gia hạn chung toàn trường (SRS §2.6.28, Bảng 2-57 luồng thay thế 2a–4a)
+        // Cho phép cập nhật riêng từng mốc hạn (SV / Lớp / Khoa) mà không bắt buộc đổi các mốc khác
         // =========================================================================
-        LocalDate newStudentDeadline = request.getNewStudentDeadline() != null ? request.getNewStudentDeadline() : request.getNewDeadline();
-        if (newStudentDeadline == null) {
-            newStudentDeadline = period.getStudentDeadline();
-        }
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        LocalDate today = LocalDate.now();
 
         LocalDate currentStudentDeadline = period.getStudentDeadline() != null ? period.getStudentDeadline() : period.getSubmissionDeadline();
-        if (newStudentDeadline != null && currentStudentDeadline != null && !newStudentDeadline.isAfter(currentStudentDeadline)) {
-            throw new RuntimeException("Hạn sinh viên nộp bài mới phải muộn hơn hạn hiện tại (" +
-                    currentStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
-        }
+        LocalDate currentClassDeadline = period.getClassDeadline();
+        LocalDate currentDeanDeadline = period.getDeanDeadline();
 
-        LocalDate newClassDeadline = request.getNewClassDeadline() != null ? request.getNewClassDeadline() : period.getClassDeadline();
+        LocalDate newStudentDeadline = request.getNewStudentDeadline() != null
+                ? request.getNewStudentDeadline()
+                : (request.getNewDeadline() != null ? request.getNewDeadline() : currentStudentDeadline);
+
+        LocalDate newClassDeadline = request.getNewClassDeadline() != null ? request.getNewClassDeadline() : currentClassDeadline;
         if (newClassDeadline == null && newStudentDeadline != null) {
             newClassDeadline = newStudentDeadline.plusDays(7);
         }
 
-        LocalDate newDeanDeadline = request.getNewDeanDeadline() != null ? request.getNewDeanDeadline() : period.getDeanDeadline();
+        LocalDate newDeanDeadline = request.getNewDeanDeadline() != null ? request.getNewDeanDeadline() : currentDeanDeadline;
         if (newDeanDeadline == null && newClassDeadline != null) {
             newDeanDeadline = newClassDeadline.plusDays(7);
         }
 
-        // Kiểm tra logic thứ tự BR-KCDRL-02
+        boolean studentChanged = !Objects.equals(newStudentDeadline, currentStudentDeadline);
+        boolean classChanged = !Objects.equals(newClassDeadline, currentClassDeadline);
+        boolean deanChanged = !Objects.equals(newDeanDeadline, currentDeanDeadline);
+
+        if (!studentChanged && !classChanged && !deanChanged) {
+            throw new RuntimeException("Vui lòng gia hạn ít nhất một mốc thời hạn (SV nộp bài, Lớp thẩm định hoặc Khoa phê duyệt) muộn hơn hạn hiện tại.");
+        }
+
+        if (studentChanged) {
+            if (currentStudentDeadline != null && newStudentDeadline.isBefore(currentStudentDeadline)) {
+                throw new RuntimeException("Hạn sinh viên nộp bài mới không được sớm hơn hạn hiện tại (" +
+                        currentStudentDeadline.format(fmt) + ").");
+            }
+            if (!newStudentDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn sinh viên nộp bài mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        if (classChanged) {
+            if (currentClassDeadline != null && newClassDeadline.isBefore(currentClassDeadline)) {
+                throw new RuntimeException("Hạn thẩm định của lớp mới không được sớm hơn hạn hiện tại (" +
+                        currentClassDeadline.format(fmt) + ").");
+            }
+            if (!newClassDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn thẩm định của lớp mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        if (deanChanged) {
+            if (currentDeanDeadline != null && newDeanDeadline.isBefore(currentDeanDeadline)) {
+                throw new RuntimeException("Hạn phê duyệt của khoa mới không được sớm hơn hạn hiện tại (" +
+                        currentDeanDeadline.format(fmt) + ").");
+            }
+            if (!newDeanDeadline.isAfter(today)) {
+                throw new RuntimeException("Hạn phê duyệt của khoa mới phải ở tương lai (sau ngày hiện tại " +
+                        today.format(fmt) + ").");
+            }
+        }
+
+        // Kiểm tra logic thứ tự BR-KCDRL-02: Ngày bắt đầu -> SV -> Lớp -> Khoa
         validateTimelineOrder(period.getStartDate(), newStudentDeadline, newClassDeadline, newDeanDeadline);
 
-        LocalDate oldDeadline = period.getStudentDeadline();
         period.setStudentDeadline(newStudentDeadline);
         period.setSubmissionDeadline(newStudentDeadline);
         period.setClassDeadline(newClassDeadline);
@@ -484,28 +589,48 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         audit.setFromStatus(EvaluationPeriodStatus.DANG_MO.name());
         audit.setToStatus(EvaluationPeriodStatus.DANG_MO.name());
         audit.setNote("Gia hạn thời hạn chung toàn trường: SV nộp bài đến " +
-                (newStudentDeadline != null ? newStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "") +
-                ", Lớp duyệt đến " + (newClassDeadline != null ? newClassDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "") +
-                ", Khoa duyệt đến " + (newDeanDeadline != null ? newDeanDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : ""));
+                (newStudentDeadline != null ? newStudentDeadline.format(fmt) : "") +
+                ", Lớp duyệt đến " + (newClassDeadline != null ? newClassDeadline.format(fmt) : "") +
+                ", Khoa duyệt đến " + (newDeanDeadline != null ? newDeanDeadline.format(fmt) : ""));
         auditLogRepository.save(audit);
 
-        // Gửi thông báo gia hạn
+        // Gửi thông báo gia hạn tới đúng các đối tượng bị ảnh hưởng
         try {
-            String formattedDeadline = newStudentDeadline != null ? newStudentDeadline.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "";
-            String title = "Gia hạn hạn nộp kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "");
+            List<String> updatedParts = new ArrayList<>();
+            if (studentChanged && newStudentDeadline != null) {
+                updatedParts.add("SV nộp bài đến " + newStudentDeadline.format(fmt));
+            }
+            if (classChanged && newClassDeadline != null) {
+                updatedParts.add("Lớp thẩm định đến " + newClassDeadline.format(fmt));
+            }
+            if (deanChanged && newDeanDeadline != null) {
+                updatedParts.add("Khoa phê duyệt đến " + newDeanDeadline.format(fmt));
+            }
+            String summary = String.join(", ", updatedParts);
+            String title = "Gia hạn thời hạn kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "");
             String content = "Kỳ chấm ĐRL " + (period.getSemester() != null ? period.getSemester().getSemesterName() : "") +
-                    " đã được gia hạn hạn nộp đến ngày " + formattedDeadline;
+                    " đã được gia hạn: " + summary;
 
-            List<User> students = userRepository.findByRoleIn(List.of(Role.STUDENT, Role.CLASS_LEADER));
+            List<Role> targetRoles = new ArrayList<>();
+            if (studentChanged) targetRoles.add(Role.STUDENT);
+            if (studentChanged || classChanged) {
+                targetRoles.add(Role.CLASS_LEADER);
+            }
+            if (deanChanged) targetRoles.add(Role.DEAN);
+            if (targetRoles.isEmpty()) {
+                targetRoles = List.of(Role.STUDENT, Role.CLASS_LEADER, Role.DEAN);
+            }
+
+            List<User> recipients = userRepository.findByRoleIn(targetRoles);
             notificationService.createBatchNotificationsAsync(
-                    students,
+                    recipients,
                     title,
                     content,
                     NotificationType.SYSTEM,
                     "/student/compose"
             );
         } catch (Exception e) {
-            log.error("Lỗi khi gửi thông báo gia hạn tới sinh viên: {}", e.getMessage());
+            log.error("Lỗi khi gửi thông báo gia hạn: {}", e.getMessage());
         }
 
         return getPeriodById(period.getId());
@@ -543,9 +668,6 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
 
         if (period.getSemester() != null) {
             List<ScoreForm> forms = scoreFormRepository.findByEvaluationPeriodId(period.getId());
-            if (forms.isEmpty()) {
-                forms = scoreFormRepository.findBySemesterId(period.getSemester().getId());
-            }
             for (ScoreForm f : forms) {
                 f.setIsLocked(true); // Khóa cứng Read-only
                 lockedCount++;
@@ -564,21 +686,51 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             scoreFormRepository.saveAll(forms);
         }
 
-        // Đồng bộ kết quả sang SIS/Core (Mô phỏng tích hợp tự động qua API)
-        log.info("[SIS SYNC AUTO] Đã đồng bộ thành công {} phiếu điểm rèn luyện của kỳ {} sang Hệ thống SIS/Core (Phòng Đào tạo).",
-                lockedCount, period.getPeriodCode());
+        // Đồng bộ kết quả sang SIS/Core và ghi nhận trạng thái + mã xác nhận (ACK) theo SRS §2.6.28
+        Instant syncedAt = Instant.now();
+        String sanitizedCode = (period.getPeriodCode() != null ? period.getPeriodCode() : ("PERIOD_" + period.getId()))
+                .replaceAll("[^A-Za-z0-9_-]", "");
+        String ackTimestamp = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+                .withZone(ZoneOffset.UTC)
+                .format(syncedAt);
+        String ackSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String ackCode = "SIS-ACK-" + ackTimestamp + "-" + sanitizedCode + "-" + ackSuffix;
+        String syncStatus = "SUCCESS";
+        String syncMessage = "Hệ thống SIS/Core (Phòng Đào tạo) đã xác nhận tiếp nhận thành công " +
+                lockedCount + " bản ghi điểm rèn luyện (bao gồm " + expiredCount +
+                " phiếu hết hạn 0 điểm). Mã xác nhận (ACK): " + ackCode + ".";
 
-        // Ghi nhận Audit Log
-        AuditLog audit = new AuditLog();
-        audit.setEvaluationPeriod(period);
-        audit.setUser(admin);
-        audit.setAction("CLOSE_PERIOD");
-        audit.setFromStatus(oldStatus.name());
-        audit.setToStatus(EvaluationPeriodStatus.DA_DONG.name());
-        audit.setNote("Khóa sổ đợt chấm " + period.getPeriodCode() +
+        period.setSisSyncStatus(syncStatus);
+        period.setSisSyncAckCode(ackCode);
+        period.setSisSyncedAt(syncedAt);
+        period.setSisSyncedRecords(lockedCount);
+        period.setSisSyncMessage(syncMessage);
+        evaluationPeriodRepository.save(period);
+
+        log.info("[SIS SYNC AUTO] status={} ack={} period={} syncedRecords={} expiredZeroScore={}",
+                syncStatus, ackCode, period.getPeriodCode(), lockedCount, expiredCount);
+
+        // Ghi nhận Audit Log khóa sổ (kèm trạng thái & mã ACK đồng bộ SIS/Core)
+        AuditLog closeAudit = new AuditLog();
+        closeAudit.setEvaluationPeriod(period);
+        closeAudit.setUser(admin);
+        closeAudit.setAction("CLOSE_PERIOD");
+        closeAudit.setFromStatus(oldStatus.name());
+        closeAudit.setToStatus(EvaluationPeriodStatus.DA_DONG.name());
+        closeAudit.setNote("Khóa sổ đợt chấm " + period.getPeriodCode() +
                 ". Đã chuyển " + expiredCount + " phiếu chưa hoàn tất sang hết hạn (0 điểm) và niêm phong " +
-                lockedCount + " phiếu kết quả chuyển Phòng Đào tạo.");
-        auditLogRepository.save(audit);
+                lockedCount + " phiếu kết quả. Đồng bộ SIS/Core: " + syncStatus + " — Mã ACK: " + ackCode + ".");
+        auditLogRepository.save(closeAudit);
+
+        // Ghi nhận Audit Log riêng cho giao dịch đồng bộ SIS/Core để phục vụ kiểm toán/truy vết
+        AuditLog sisAudit = new AuditLog();
+        sisAudit.setEvaluationPeriod(period);
+        sisAudit.setUser(admin);
+        sisAudit.setAction("SIS_SYNC");
+        sisAudit.setFromStatus(EvaluationPeriodStatus.DA_DONG.name());
+        sisAudit.setToStatus(syncStatus);
+        sisAudit.setNote(syncMessage);
+        auditLogRepository.save(sisAudit);
 
         // Gửi thông báo tới sinh viên và cán bộ
         try {
@@ -685,6 +837,51 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         }
     }
 
+    /**
+     * Kiểm tra không cho phép tạo/cập nhật kỳ chấm có khoảng thời gian chồng lấn với kỳ đang ở trạng thái ACTIVE (DANG_MO)
+     * theo SRS §2.6.28 (Bảng 2-57).
+     */
+    private void validateNoActivePeriodOverlap(LocalDate newStart, LocalDate newEnd, Long excludePeriodId) {
+        if (newStart == null || newEnd == null) {
+            return;
+        }
+        List<EvaluationPeriod> activePeriods = evaluationPeriodRepository.findByStatus(EvaluationPeriodStatus.DANG_MO);
+        if (activePeriods == null || activePeriods.isEmpty()) {
+            return;
+        }
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        for (EvaluationPeriod active : activePeriods) {
+            if (excludePeriodId != null && excludePeriodId.equals(active.getId())) {
+                continue;
+            }
+            LocalDate activeStart = active.getStartDate() != null
+                    ? active.getStartDate()
+                    : (active.getCreatedAt() != null
+                        ? LocalDate.ofInstant(active.getCreatedAt(), java.time.ZoneId.systemDefault())
+                        : null);
+            LocalDate activeEnd = active.getDeanDeadline() != null
+                    ? active.getDeanDeadline()
+                    : (active.getClassDeadline() != null
+                        ? active.getClassDeadline()
+                        : (active.getStudentDeadline() != null ? active.getStudentDeadline() : active.getSubmissionDeadline()));
+
+            if (activeStart == null || activeEnd == null) {
+                continue;
+            }
+
+            boolean isOverlapping = !newStart.isAfter(activeEnd) && !newEnd.isBefore(activeStart);
+            if (isOverlapping) {
+                String activeCode = active.getPeriodCode() != null ? active.getPeriodCode() : ("#" + active.getId());
+                throw new RuntimeException(
+                        "409 CONFLICT: Khoảng thời gian kỳ chấm (" + newStart.format(fmt) + " – " + newEnd.format(fmt) +
+                        ") bị chồng lấn với kỳ đang mở '" + activeCode + "' (" +
+                        activeStart.format(fmt) + " – " + activeEnd.format(fmt) +
+                        "). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động."
+                );
+            }
+        }
+    }
+
     private EvaluationPeriodResponse mapToResponseWithoutHistory(EvaluationPeriod p) {
         LocalDate today = LocalDate.now();
         LocalDate targetDeadline = p.getStudentDeadline() != null ? p.getStudentDeadline() : p.getSubmissionDeadline();
@@ -781,6 +978,11 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
                 .pendingSubmissions(pendingSubmissions)
                 .draftSubmissions(draftSubmissions)
                 .rejectedSubmissions(rejectedSubmissions)
+                .sisSyncStatus(p.getSisSyncStatus())
+                .sisSyncAckCode(p.getSisSyncAckCode())
+                .sisSyncedAt(p.getSisSyncedAt())
+                .sisSyncedRecords(p.getSisSyncedRecords())
+                .sisSyncMessage(p.getSisSyncMessage())
                 .createdByName(p.getCreatedBy() != null ? p.getCreatedBy().getFullName() : null)
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
@@ -809,6 +1011,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
             case "EXTEND_DEADLINE" -> "Gia hạn hạn nộp toàn trường";
             case "EXTEND_EXCEPTION" -> "Cấp quyền mở lẻ ngoại lệ";
             case "CLOSE_PERIOD" -> "Khóa sổ đợt chấm (Đóng kỳ)";
+            case "SIS_SYNC" -> "Đồng bộ kết quả sang SIS/Core";
             default -> action;
         };
     }

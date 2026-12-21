@@ -197,4 +197,30 @@ public class S3StorageService implements StorageService {
 
         return new byte[0];
     }
+
+    @Override
+    public void deleteFile(String bucketName, String objectName) throws Exception {
+        if (objectName == null || objectName.trim().isEmpty()) return;
+        try {
+            Path localFile = rootLocation.resolve(bucketName).resolve(objectName).normalize();
+            if (localFile.startsWith(rootLocation.normalize())) {
+                Files.deleteIfExists(localFile);
+            }
+        } catch (Exception e) {
+            log.warn("Local storage delete failed for {}: {}", objectName, e.getMessage());
+        }
+
+        if (s3Available && minioClient != null) {
+            try {
+                minioClient.removeObject(
+                        io.minio.RemoveObjectArgs.builder()
+                                .bucket(bucketName)
+                                .object(objectName)
+                                .build()
+                );
+            } catch (Exception e) {
+                log.warn("S3 removeObject failed for {}: {}", objectName, e.getMessage());
+            }
+        }
+    }
 }

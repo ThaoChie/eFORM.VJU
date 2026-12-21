@@ -502,8 +502,8 @@ public class DashboardServiceImpl implements DashboardService {
             }
         }
 
-        // Recent Notifications (top 10 per DIS-AUTH04-01)
-        List<Notification> notifs = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 10)).getContent();
+        // Recent Notifications (lấy tối đa 20 để hỗ trợ lọc Chưa đọc / Tất cả tối đa 10 mục)
+        List<Notification> notifs = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 20)).getContent();
         List<StudentDashboardResponse.NotificationDto> notifDtos = notifs.stream()
                 .map(n -> StudentDashboardResponse.NotificationDto.builder()
                         .id(n.getId())

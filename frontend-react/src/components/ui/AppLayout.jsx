@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { menus } from "../../common/permission-config"
 import { useAuthStore } from "../../stores/useAuthStore"
+import { client } from "../../lib/axios/client"
 import { Button, IconButton, Modal } from "./Primitives"
 import NotificationBell from "./NotificationBell"
 import UserProfileModal from "../profile/UserProfileModal"
@@ -114,12 +115,47 @@ export default function AppLayout() {
   }, [])
 
   const [changePwdModalOpen, setChangePwdModalOpen] = useState(false)
+  const [deanPendingCount, setDeanPendingCount] = useState(0)
   const isFirstLogin = Boolean(user?.isFirstLogin || user?.mustChangePassword)
-  const groups = menus[user.role] ?? []
-  const activeItem = groups
-    .flatMap((group) => group.items)
-    .filter((item) => location.pathname.startsWith(item.path))
-    .at(-1)
+  const isProfileIncomplete = user?.profileCompleted === false
+
+  useEffect(() => {
+    if (user?.role !== "dean" || isFirstLogin || isProfileIncomplete) {
+      setDeanPendingCount(0)
+      return
+    }
+    let active = true
+    client
+      .get("/workflow/dean/batches")
+      .then((res) => {
+        if (!active) return
+        const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+        const count = list.reduce((sum, b) => sum + Number(b?.pending || 0), 0)
+        setDeanPendingCount(count)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [user?.role, isFirstLogin, isProfileIncomplete, location.pathname])
+
+  const rawGroups = menus[user.role] ?? []
+  const groups = rawGroups.map((group) => ({
+    ...group,
+    items: group.items.map((item) => {
+      if (item.path === "/dean/batches" && user?.role === "dean") {
+        return { ...item, badge: deanPendingCount > 0 ? deanPendingCount : undefined }
+      }
+      return item
+    }),
+  }))
+  const activeItem =
+    location.pathname === "/profile"
+      ? { label: isProfileIncomplete ? "Bổ sung Thông tin Hồ sơ Cá nhân" : "Hồ sơ cá nhân" }
+      : groups
+          .flatMap((group) => group.items)
+          .filter((item) => location.pathname.startsWith(item.path))
+          .at(-1)
 
   const signOut = () => {
     setAccountMenuOpen(false)
@@ -127,11 +163,28 @@ export default function AppLayout() {
     navigate("/login")
   }
 
-  // Nếu đang ở trạng thái đăng nhập lần đầu bắt buộc đổi mật khẩu, ẩn hoàn toàn Sidebar & Header điều hướng
-  if (isFirstLogin) {
+  // Nếu đang ở trạng thái đăng nhập lần đầu bắt buộc đổi mật khẩu hoặc bổ sung hồ sơ (BUS-AUTH05-01),
+  // vô hiệu hóa toàn bộ thanh Menu điều hướng
+  if (isFirstLogin || isProfileIncomplete) {
     return (
       <div className="min-h-screen bg-canvas">
-        <ChangePasswordModal open={true} forced={true} />
+        <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between border-b border-line bg-white px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <img src="/logoVJU.png" alt="VJU Logo" className="size-9 object-contain" />
+            <span className="font-semibold text-sm text-brand">
+              E-Form Chấm Điểm Rèn Luyện VJU
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={signOut}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand-soft transition cursor-pointer"
+          >
+            <LogOut className="size-3.5" />
+            <span>Đăng xuất</span>
+          </button>
+        </header>
+        <Outlet />
       </div>
     )
   }
@@ -296,7 +349,8 @@ export default function AppLayout() {
                 type="button"
                 onClick={() => {
                   setSidebarUserMenuOpen(false)
-                  setProfileModalOpen(true)
+                  if (isMobile) closeSidebar()
+                  navigate("/profile")
                 }}
                 className="flex w-full items-center gap-2.5 px-3 py-2.5 text-xs font-medium text-slate-700 hover:bg-canvas rounded-lg transition"
               >
@@ -428,7 +482,7 @@ export default function AppLayout() {
                     type="button"
                     onClick={() => {
                       setAccountMenuOpen(false)
-                      setProfileModalOpen(true)
+                      navigate("/profile")
                     }}
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink hover:bg-canvas transition"
                   >
@@ -439,7 +493,7 @@ export default function AppLayout() {
                     type="button"
                     onClick={() => {
                       setAccountMenuOpen(false)
-                      setChangePwdModalOpen(true)
+                      navigate("/change-password")
                     }}
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink hover:bg-canvas transition"
                   >

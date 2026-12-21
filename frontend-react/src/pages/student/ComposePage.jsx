@@ -100,8 +100,9 @@ export default function ComposePage() {
   const [unsavedModalOpen, setUnsavedModalOpen] = useState(false)
   const [missingSigModalOpen, setMissingSigModalOpen] = useState(false)
   const [signModalOpen, setSignModalOpen] = useState(false)
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [cancelDraftModalOpen, setCancelDraftModalOpen] = useState(false)
+  const [cancelingDraft, setCancelingDraft] = useState(false)
   const [validationErrors, setValidationErrors] = useState([])
   const [previewProof, setPreviewProof] = useState(null) // { url, name, type }
   const [activeTab, setActiveTab] = useState("FORM") // "FORM" | "PREVIEW"
@@ -118,6 +119,23 @@ export default function ComposePage() {
   // File input ref for upload
   const fileInputRef = useRef(null)
   const currentCritTargetRef = useRef(null)
+
+  // Live PDF preview rendered from Word template via backend (UC-STU-04: debounce 1s, giữ bản cũ + ERR-049 khi lỗi)
+  const [previewPdfUrl, setPreviewPdfUrl] = useState(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewError, setPreviewError] = useState(null)
+  const [previewTrigger, setPreviewTrigger] = useState(0)
+  const previewPdfUrlRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (previewPdfUrlRef.current) {
+        try {
+          URL.revokeObjectURL(previewPdfUrlRef.current)
+        } catch {}
+      }
+    }
+  }, [])
 
   // Đồng bộ thông tin user & chữ ký chính xác nhất từ /auth/me
   useEffect(() => {
@@ -169,6 +187,53 @@ export default function ComposePage() {
       totalScore: Math.min(100, grandTotal),
     }
   }, [templateLayout, scores])
+
+  useEffect(() => {
+    if (!semester?.id) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setPreviewLoading(true)
+      try {
+        const blobUrl = await submissionService.previewPdf({
+          semesterId: semester.id,
+          scores,
+          studentTotal: totalScore,
+        })
+        if (cancelled) {
+          try {
+            URL.revokeObjectURL(blobUrl)
+          } catch {}
+          return
+        }
+        const oldUrl = previewPdfUrlRef.current
+        previewPdfUrlRef.current = blobUrl
+        setPreviewPdfUrl(blobUrl)
+        setPreviewError(null)
+        if (oldUrl && oldUrl !== blobUrl) {
+          setTimeout(() => {
+            try {
+              URL.revokeObjectURL(oldUrl)
+            } catch {}
+          }, 1000)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPreviewError(
+            "ERR-049: Không thể cập nhật bản xem trước từ phôi Word. Hệ thống đang giữ lại bản xem trước gần nhất."
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setPreviewLoading(false)
+        }
+      }
+    }, 1000)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [semester?.id, scores, totalScore, previewTrigger])
 
   // Dynamic ranking based on configured rankingScale
   const suggestedRank = useMemo(() => {
@@ -320,18 +385,45 @@ export default function ComposePage() {
   // Confirm sign & submit in background
   const handleConfirmSignAndSubmit = async (signatureData) => {
     try {
-      const finalSig =
-        (typeof signatureData === "string" && signatureData.startsWith("data:image") ? signatureData : null) ||
+      const candidateSig =
+        (isValidSignatureImage(signatureData) ? signatureData : null) ||
         currentSignatureImg ||
-        user?.signatureSpecimenUrl ||
-        (userStorageKey ? localStorage.getItem(userStorageKey) : null) ||
-        "DIGITALLY_SIGNED_BY_STUDENT"
-      await submit(finalSig)
+        (isValidSignatureImage(user?.signatureSpecimenUrl) ? user.signatureSpecimenUrl : null) ||
+        (userStorageKey && isValidSignatureImage(localStorage.getItem(userStorageKey)) ? localStorage.getItem(userStorageKey) : null)
+
+      if (!isValidSignatureImage(candidateSig)) {
+        setSignModalOpen(false)
+        setMissingSigModalOpen(true)
+        toast.error("ERR-015: Tài khoản chưa đăng ký ảnh chữ ký hợp lệ. Vui lòng thiết lập chữ ký trước khi nộp phiếu.")
+        return
+      }
+
+      await submit(candidateSig)
       setSignModalOpen(false)
       toast.success("Đã ký và gửi duyệt phiếu ĐRL thành công!")
       navigate("/student/pending")
     } catch (err) {
       toast.error(err.message || "Lỗi khi nộp phiếu rèn luyện")
+    }
+  }
+
+  // Toolbar Action 4: Hủy phiếu nháp (UC-STU-05 / DIS-STU05-01)
+  const handleConfirmCancelDraft = async () => {
+    if (!semester?.id) {
+      toast.error("Không xác định được học kỳ của phiếu.")
+      return
+    }
+    setCancelingDraft(true)
+    try {
+      await submissionService.cancelDraft(semester.id)
+      resetSubmissionStore()
+      setCancelDraftModalOpen(false)
+      toast.success("Đã hủy phiếu nháp và xóa toàn bộ tệp minh chứng.")
+      navigate("/student/dashboard")
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err.message || "Không thể hủy phiếu nháp.")
+    } finally {
+      setCancelingDraft(false)
     }
   }
 
@@ -354,9 +446,21 @@ export default function ComposePage() {
   const handleProcessUploadFiles = async (files, targetField) => {
     if (!files || files.length === 0 || !targetField || isReadOnly) return
 
-    const validExtensions = ["jpg", "jpeg", "png", "webp", "pdf", "xlsx", "xls"]
+    const validExtensions = ["jpg", "jpeg", "png", "pdf", "xlsx"]
     const currentList = proofs[targetField] || []
     let availableSlots = 5 - currentList.length
+    const batchErrors = []
+
+    setCritUploadError((prev) => ({ ...prev, [targetField]: null }))
+
+    const recordFileError = (msg) => {
+      batchErrors.push(msg)
+      setCritUploadError((prev) => ({
+        ...prev,
+        [targetField]: batchErrors.join(" | "),
+      }))
+      toast.error(msg)
+    }
 
     for (let i = 0; i < files.length; i++) {
       if (availableSlots <= 0) {
@@ -369,66 +473,37 @@ export default function ComposePage() {
 
       // Format check (.png, .jpg, .jpeg, .pdf, .xlsx)
       if (!validExtensions.includes(ext)) {
-        setCritUploadError((prev) => ({
-          ...prev,
-          [targetField]: `File "${file.name}" không hợp lệ. Chỉ chấp nhận .png, .jpg, .pdf, .xlsx`,
-        }))
+        recordFileError(`ERR-021: File "${file.name}" không hợp lệ. Chỉ chấp nhận JPG, PNG, PDF, XLSX; tối đa 10 MB mỗi file.`)
         continue
       }
 
       // Max size check: 10MB (VAL-STU03-01 / ERR-021)
       if (file.size > 10 * 1024 * 1024) {
-        setCritUploadError((prev) => ({
-          ...prev,
-          [targetField]: `File "${file.name}" vượt quá dung lượng tối đa 10 MB.`,
-        }))
+        recordFileError(`ERR-021: File "${file.name}" vượt quá dung lượng tối đa 10 MB.`)
         continue
       }
 
       try {
         setUploadingCrit((prev) => ({ ...prev, [targetField]: true }))
-        setCritUploadError((prev) => ({ ...prev, [targetField]: null }))
         setUploadProgress((prev) => ({
           ...prev,
           [targetField]: { fileName: file.name, percent: 35, status: "uploading" },
         }))
 
-        let fileUrl = ""
-        let localBlobUrl = ""
-        try {
-          localBlobUrl = URL.createObjectURL(file)
-        } catch {}
-
-        // Chỉ tạo Base64 Data URL cho tệp nhỏ (<=1.5MB) để bảo toàn bộ nhớ localStorage (5MB) và payload lưu nháp
-        let dataUrl = ""
-        if (file.size <= 1.5 * 1024 * 1024) {
-          try {
-            dataUrl = await new Promise((resolve) => {
-              const reader = new FileReader()
-              reader.onload = () => resolve(reader.result)
-              reader.onerror = () => resolve("")
-              reader.readAsDataURL(file)
-            })
-          } catch {}
-        }
-
         setUploadProgress((prev) => ({
           ...prev,
-          [targetField]: { fileName: file.name, percent: 75, status: "uploading" },
+          [targetField]: { fileName: file.name, percent: 70, status: "uploading" },
         }))
 
         const res = await submissionService.uploadProof(semester?.id, file)
         const rawUrl = typeof res === "string" ? res : res?.url
         if (!rawUrl) {
-          throw new Error("Máy chủ không trả về đường dẫn tệp minh chứng")
+          throw new Error("Máy chủ không trả về đường dẫn lưu trữ tệp.")
         }
-        fileUrl = getProofUrl(rawUrl)
-
-        const finalUrl = fileUrl || localBlobUrl || dataUrl
+        const fileUrl = getProofUrl(rawUrl)
 
         const newProofItem = {
-          url: finalUrl,
-          dataUrl: dataUrl || (file.size <= 1.5 * 1024 * 1024 ? finalUrl : ""),
+          url: fileUrl,
           name: file.name,
           type: file.type,
           size: file.size,
@@ -441,16 +516,17 @@ export default function ComposePage() {
           ...prev,
           [targetField]: { fileName: file.name, percent: 100, status: "completed" },
         }))
-        toast.success(`Đã đính kèm: ${file.name}`)
+        toast.success(`Đã tải lên thành công: ${file.name}`)
 
         setTimeout(() => {
           setUploadProgress((prev) => ({ ...prev, [targetField]: null }))
         }, 3000)
       } catch (err) {
-        setCritUploadError((prev) => ({
-          ...prev,
-          [targetField]: `Lỗi tải file "${file.name}": ${err.message}`,
-        }))
+        const serverMsg =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Không thể kết nối tới máy chủ lưu trữ."
+        recordFileError(`Tải lên thất bại "${file.name}": ${serverMsg}`)
         setUploadProgress((prev) => ({ ...prev, [targetField]: null }))
       } finally {
         setUploadingCrit((prev) => ({ ...prev, [targetField]: false }))
@@ -527,6 +603,7 @@ export default function ComposePage() {
     CLASS_APPROVED: { text: "Lớp đã thẩm định", bg: "bg-purple-100 text-purple-800 border-purple-200" },
     DEAN_APPROVED: { text: "Khoa đã duyệt", bg: "bg-emerald-100 text-emerald-800 border-emerald-200" },
     FACULTY_APPROVED: { text: "Khoa đã duyệt", bg: "bg-emerald-100 text-emerald-800 border-emerald-200" },
+    EXPIRED: { text: "Hết hạn", bg: "bg-slate-100 text-slate-600 border-slate-200" },
   }
   const currentStatusBadge = statusLabels[status] || { text: status, bg: "bg-slate-100 text-slate-700" }
 
@@ -672,7 +749,7 @@ export default function ComposePage() {
         onChange={handleFileInputChange}
         className="hidden"
         multiple
-        accept=".png,.jpg,.jpeg,.webp,.pdf,.xlsx,.xls"
+        accept=".png,.jpg,.jpeg,.pdf,.xlsx"
       />
 
       {/* 5. Danh sách các nhóm tiêu chí & Điểm tự chấm */}
@@ -1112,33 +1189,38 @@ export default function ComposePage() {
             </Button>
           )}
 
-          {/* Menu ba chấm -> Hủy phiếu nháp (DIS-STU05-01) */}
+          {/* Menu ba chấm (⋮) chứa nút nguy hiểm Hủy phiếu nháp - chỉ hiện với DRAFT / REJECTED */}
           {!isReadOnly && (status === "DRAFT" || status === "REJECTED") && (
             <div className="relative">
-              <Button
-                variant="secondary"
+              <button
                 type="button"
-                onClick={() => setMoreMenuOpen((prev) => !prev)}
-                aria-label="Thao tác khác"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer"
                 title="Thao tác khác"
-                className="px-2.5"
+                aria-label="Thao tác khác"
               >
                 <MoreVertical className="size-4" />
-              </Button>
-              {moreMenuOpen && (
-                <div className="absolute right-0 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false)
-                      setCancelDraftModalOpen(true)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                  >
-                    <Trash2 className="size-4" />
-                    <span>Hủy phiếu nháp</span>
-                  </button>
-                </div>
+              </button>
+              {menuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-1.5 z-30 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        setCancelDraftModalOpen(true)
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                    >
+                      <Trash2 className="size-3.5 shrink-0" />
+                      <span>Hủy phiếu nháp</span>
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -1213,6 +1295,10 @@ export default function ComposePage() {
               classLeaderName={status === "CLASS_APPROVED" || status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (classLeaderName || "Lớp trưởng") : ""}
               deanSignature={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? deanSignature : null}
               deanName={status === "DEAN_APPROVED" || status === "FACULTY_APPROVED" ? (deanName || "Trưởng Khoa CNTT") : ""}
+              previewPdfUrl={previewPdfUrl}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              onRetryPreview={() => setPreviewTrigger((n) => n + 1)}
             />
           </div>
         </div>
@@ -1320,47 +1406,46 @@ export default function ComposePage() {
         }}
       />
 
-      {/* MODAL XÁC NHẬN HỦY PHIẾU NHÁP (UC-STU-05 1b) */}
+      {/* 6. MODAL XÁC NHẬN HỦY PHIẾU NHÁP (UC-STU-05) */}
       <Modal
         open={cancelDraftModalOpen}
         title="Xác nhận hủy phiếu nháp"
-        onClose={() => setCancelDraftModalOpen(false)}
+        onClose={() => !cancelingDraft && setCancelDraftModalOpen(false)}
         footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCancelDraftModalOpen(false)}>
-              Đóng
+          <>
+            <Button
+              variant="secondary"
+              disabled={cancelingDraft}
+              onClick={() => setCancelDraftModalOpen(false)}
+            >
+              Giữ lại phiếu
             </Button>
             <Button
               variant="danger"
-              loading={saving}
-              onClick={async () => {
-                try {
-                  await cancelDraft()
-                  setCancelDraftModalOpen(false)
-                  toast.success("Đã hủy phiếu nháp và xóa minh chứng thành công.")
-                  navigate("/student/dashboard")
-                } catch (err) {
-                  toast.error(err.message || "Không thể hủy phiếu nháp")
-                }
-              }}
+              loading={cancelingDraft}
+              onClick={handleConfirmCancelDraft}
             >
               <Trash2 className="size-4" />
-              Xác nhận hủy
+              Xác nhận hủy vĩnh viễn
             </Button>
-          </div>
+          </>
         }
       >
-        <div className="space-y-2 py-2 text-sm text-slate-600">
-          <p className="font-semibold text-rose-700">
-            Hành động này không thể khôi phục!
-          </p>
-          <p>
-            Toàn bộ điểm tự chấm và các tệp minh chứng đã đính kèm trong phiếu nháp này sẽ bị xóa vĩnh viễn khỏi hệ thống.
+        <div className="space-y-3 text-sm text-slate-600">
+          <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+            <AlertTriangle className="size-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-semibold">Cảnh báo: Không thể khôi phục dữ liệu!</strong>
+              Toàn bộ dữ liệu phiếu rèn luyện ở trạng thái nháp/trả lại và tất cả các tệp minh chứng đã tải lên sẽ bị xóa vĩnh viễn khỏi hệ thống.
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">
+            Bạn có chắc chắn muốn hủy bỏ phiếu rèn luyện này không?
           </p>
         </div>
       </Modal>
 
-      {/* 6. MODAL 4: LIGHTBOX XEM LỚN MINH CHỨNG */}
+      {/* 7. MODAL 4: LIGHTBOX XEM LỚN MINH CHỨNG */}
       <EvidenceViewer proof={previewProof} onClose={() => setPreviewProof(null)} />
 
       {/* 7. NGĂN KÉO QUẢN LÝ MINH CHỨNG (DRAWER TRƯỢT RA TỪ BÊN PHẢI) */}
@@ -1466,7 +1551,7 @@ export default function ComposePage() {
                               <span className="text-brand font-semibold underline">chọn tệp</span>
                             </p>
                             <p className="text-[10px] text-slate-400 mt-0.5">
-                              Hỗ trợ PDF, PNG, JPG, XLSX (Dung lượng lên đến 25MB)
+                              Hỗ trợ PDF, PNG, JPG, XLSX (Dung lượng tối đa 10MB)
                             </p>
                           </div>
                         )}

@@ -1,5 +1,6 @@
 package vn.edu.drl.backend.service.interfaces;
 
+import vn.edu.drl.backend.Wrapper.PageWrapper;
 import vn.edu.drl.backend.dto.request.EvaluationPeriodRequest;
 import vn.edu.drl.backend.dto.request.ExtendDeadlineRequest;
 import vn.edu.drl.backend.dto.response.EvaluationPeriodFormOptionsResponse;
@@ -10,6 +11,8 @@ import java.util.List;
 
 public interface EvaluationPeriodService {
     List<EvaluationPeriodResponse> searchPeriods(String keyword, Long semesterId, EvaluationPeriodStatus status);
+
+    PageWrapper<EvaluationPeriodResponse> searchPeriodsPaged(String keyword, Long semesterId, EvaluationPeriodStatus status, int page, int size);
 
     EvaluationPeriodResponse getPeriodById(Long id);
 

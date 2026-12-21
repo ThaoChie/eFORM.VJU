@@ -29,4 +29,5 @@ public interface EditorService {
     String getProofPresignedUrl(Long userId, String filename) throws Exception;
     void submitAndSign(Long userId, SubmitFormRequest request, String ipAddress);
     void cancelDraft(Long userId, Long semesterId);
+    byte[] renderPreviewPdf(Long userId, Long semesterId, Map<String, Object> scores, BigDecimal studentTotal);
 }

@@ -59,6 +59,8 @@ class SemesterServiceImplTest {
         req.setSemesterCode("HK2_2026");
         req.setSemesterName("Hoc ky 2");
         req.setAcademicYear("2026-2027");
+        req.setStartDate(LocalDate.of(2027, 2, 1));
+        req.setEndDate(LocalDate.of(2027, 6, 15));
         req.setIsActive(true);
 
         Semester activeOld = buildSemester(1L, "HK1_2026", true);
@@ -86,6 +88,8 @@ class SemesterServiceImplTest {
         req.setSemesterCode("HK1_NEW");
         req.setSemesterName("New Name");
         req.setAcademicYear("2026-2027");
+        req.setStartDate(LocalDate.of(2026, 9, 1));
+        req.setEndDate(LocalDate.of(2027, 1, 15));
         req.setIsActive(true);
 
         SemesterResponse updated = service.updateSemester(1L, req);

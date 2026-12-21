@@ -39,26 +39,27 @@ public class SecurityConfig {
                 response.getWriter().write("{\"success\":false,\"code\":\"UNAUTHORIZED\",\"message\":\"Phiên đăng nhập đã hết hạn hoặc không hợp lệ.\"}");
             }))
             .addFilterBefore(jwtAuthFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"message\":\"401 Unauthorized\"}");
+                })
+            )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(
-                    "/api/v1/auth/login",
-                    "/api/auth/login",
-                    "/api/v1/auth/forgot-password",
-                    "/api/auth/forgot-password",
-                    "/api/v1/auth/verify-reset-otp",
-                    "/api/auth/verify-reset-otp",
-                    "/api/v1/auth/reset-password",
-                    "/api/auth/reset-password",
+                    "/api/v1/auth/**",
+                    "/api/auth/**",
                     "/api/v1/public/**",
                     "/ws/**",
                     "/actuator/health",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
-                    "/v3/api-docs/**"
+                    "/v3/api-docs/**",
+                    "/api/v1/storage/**"
                 ).permitAll()
-                .requestMatchers("/api/**").authenticated()
-                .anyRequest().permitAll()
+                .anyRequest().authenticated()
             );
         return http.build();
     }

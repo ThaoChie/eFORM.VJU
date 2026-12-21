@@ -102,7 +102,8 @@ public class ReportServiceImpl implements ReportService {
                 else if (val >= 80) rank = "Tốt";
                 else if (val >= 65) rank = "Khá";
                 else if (val >= 50) rank = "Trung bình";
-                else rank = "Yếu";
+                else if (val >= 35) rank = "Yếu";
+                else rank = "Kém";
             }
             dto.setRanking(rank);
             dto.setPdfFileUrl(f.getPdfFileUrl());
@@ -166,7 +167,8 @@ public class ReportServiceImpl implements ReportService {
                     else if (val >= 80) rank = "Tốt";
                     else if (val >= 65) rank = "Khá";
                     else if (val >= 50) rank = "Trung bình";
-                    else rank = "Yếu";
+                    else if (val >= 35) rank = "Yếu";
+                    else rank = "Kém";
                 }
                 row.createCell(7).setCellValue(rank != null ? rank : "");
             }
@@ -214,7 +216,43 @@ public class ReportServiceImpl implements ReportService {
         return predicates;
     }
 
+    private void verifyFormAccessScope(ScoreForm form) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        if (userId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("401 Unauthorized");
+        }
+        User currentUser = userRepository.findById(userId)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("401 Unauthorized"));
+
+        if (currentUser.getRole() == Role.ADMIN) {
+            return;
+        }
+        User student = form.getStudent();
+        if (currentUser.getRole() == Role.DEAN) {
+            Long deanDeptId = currentUser.getDepartment() != null ? currentUser.getDepartment().getId() : null;
+            Long studentDeptId = (student != null && student.getDepartment() != null) ? student.getDepartment().getId() : null;
+            if (deanDeptId == null || !deanDeptId.equals(studentDeptId)) {
+                throw new org.springframework.security.access.AccessDeniedException("ERR-006: Không có quyền truy cập dữ liệu của khoa khác.");
+            }
+            return;
+        }
+        if (currentUser.getRole() == Role.CLASS_LEADER) {
+            Long leaderClassId = currentUser.getClassEntity() != null ? currentUser.getClassEntity().getId() : null;
+            Long studentClassId = (student != null && student.getClassEntity() != null) ? student.getClassEntity().getId() : null;
+            boolean isSelf = student != null && userId.equals(student.getId());
+            if (!isSelf && (leaderClassId == null || !leaderClassId.equals(studentClassId))) {
+                throw new org.springframework.security.access.AccessDeniedException("ERR-006: Không có quyền truy cập dữ liệu của lớp khác.");
+            }
+            return;
+        }
+        if (student == null || !userId.equals(student.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("ERR-006: Không có quyền truy cập phiếu của sinh viên khác.");
+        }
+    }
+
     public InputStreamResource exportProofsZip(Long formId) {
+        ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
+        verifyFormAccessScope(form);
         List<ScoreFormDetail> details = scoreFormDetailRepository.findByScoreFormId(formId);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos)) {
@@ -255,6 +293,7 @@ public class ReportServiceImpl implements ReportService {
 
     public String getSignedPdfUrl(Long formId) {
         ScoreForm form = scoreFormRepository.findById(formId).orElseThrow(() -> new RuntimeException("Form not found"));
+        verifyFormAccessScope(form);
         if (form.getStatus() != vn.edu.drl.backend.enu.ScoreFormStatus.DEAN_APPROVED) {
             throw new RuntimeException("ERR-046: Phiếu chưa hoàn tất ký.");
         }

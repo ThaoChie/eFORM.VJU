@@ -78,4 +78,13 @@ public class LocalFileSystemStorageService implements StorageService {
         }
         return new byte[0];
     }
+
+    @Override
+    public void deleteFile(String bucketName, String objectName) throws Exception {
+        if (objectName == null || objectName.trim().isEmpty()) return;
+        Path file = rootLocation.resolve(bucketName).resolve(objectName).normalize();
+        if (file.startsWith(rootLocation.normalize())) {
+            Files.deleteIfExists(file);
+        }
+    }
 }

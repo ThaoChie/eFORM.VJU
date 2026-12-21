@@ -100,11 +100,15 @@ class FormVersionServiceImplTest {
         req.setStatus(FormVersionStatus.ACTIVE);
         req.setTemplateLayoutJson("{\"fields\":[{\"fieldCode\":\"f1\"},{\"fieldCode\":\"sign_student\"}]}");
 
+        Criteria c100 = new Criteria();
+        c100.setMaxScore(new BigDecimal("100"));
+        when(criteriaRepository.findBySemesterId(1L)).thenReturn(List.of(c100));
         when(fieldMasterRepository.findByFieldCode("f1")).thenReturn(Optional.of(fm));
         when(semesterRepository.findById(1L)).thenReturn(Optional.of(s));
         when(formVersionRepository.findByFormCodeOrderByCreatedAtDesc("DRL")).thenReturn(List.of(old));
         when(formVersionRepository.findByFormCodeAndSemesterIdAndStatus("DRL", 1L, FormVersionStatus.ACTIVE))
                 .thenReturn(Optional.of(old));
+        when(scoreFormRepository.countUnfinishedByFormVersionId(5L)).thenReturn(0L);
         when(formVersionRepository.save(any(FormVersion.class))).thenAnswer(inv -> inv.getArgument(0));
 
         FormVersionResponse created = service.createTemplate(req);

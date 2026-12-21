@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import toast from "react-hot-toast"
 import {
   Calendar,
@@ -20,6 +20,7 @@ import {
   ArrowRight,
   Database,
   Building,
+  Copy,
 } from "lucide-react"
 
 import {
@@ -28,9 +29,12 @@ import {
   CreateButton,
   CancelButton,
   ConfirmButton,
+  SearchButton,
+  ResetFilterButton,
   IconButton,
   ActionViewButton,
   Modal,
+  Pagination,
 } from "../../../components/ui/Primitives"
 
 import { evaluationPeriodService } from "../../../services/evaluation-period-service"
@@ -42,7 +46,8 @@ export default function EvaluationPeriodListPage() {
   const [periods, setPeriods] = useState([])
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(1)
-  const pageSize = 10
+  const [pageSize, setPageSize] = useState(10)
+  const [totalItems, setTotalItems] = useState(0)
 
   // Filter & Search states
   const [searchTerm, setSearchTerm] = useState("")
@@ -182,22 +187,39 @@ export default function EvaluationPeriodListPage() {
   const handleSaveSemester = async (e) => {
     e.preventDefault()
     const errs = {}
-    if (!semesterForm.semesterCode?.trim()) errs.semesterCode = "Mã học kỳ bắt buộc"
-    if (!semesterForm.semesterName?.trim()) errs.semesterName = "Tên học kỳ bắt buộc"
-    if (!semesterForm.academicYear?.trim()) errs.academicYear = "Năm học bắt buộc"
+    const code = semesterForm.semesterCode?.trim() || ""
+    const name = semesterForm.semesterName?.trim() || ""
+    const year = semesterForm.academicYear?.trim() || ""
+    if (!code) errs.semesterCode = "Mã học kỳ bắt buộc"
+    else if (/\s/.test(code)) errs.semesterCode = "Mã học kỳ không được chứa khoảng trắng"
+    if (!name) errs.semesterName = "Tên học kỳ bắt buộc"
+    if (!year) errs.academicYear = "Năm học bắt buộc"
+    if (!semesterForm.startDate) errs.startDate = "Ngày bắt đầu bắt buộc"
+    if (!semesterForm.endDate) errs.endDate = "Ngày kết thúc bắt buộc"
+    if (semesterForm.startDate && semesterForm.endDate && semesterForm.startDate >= semesterForm.endDate) {
+      errs.endDate = "Ngày kết thúc phải sau ngày bắt đầu"
+    }
 
     if (Object.keys(errs).length > 0) {
       setSemesterErrors(errs)
       return
     }
+    setSemesterErrors({})
+
+    const payload = {
+      ...semesterForm,
+      semesterCode: code,
+      semesterName: name,
+      academicYear: year,
+    }
 
     setSemesterSaving(true)
     try {
       if (semesterForm.id) {
-        await semesterService.update(semesterForm.id, semesterForm)
+        await semesterService.update(semesterForm.id, payload)
         toast.success("Cập nhật học kỳ thành công!")
       } else {
-        const saved = await semesterService.create(semesterForm)
+        const saved = await semesterService.create(payload)
         toast.success("Thêm mới học kỳ thành công!")
         if (createModalOpen && saved?.id) {
           setCreateForm((prev) => ({ ...prev, semesterId: String(saved.id) }))
@@ -267,21 +289,66 @@ export default function EvaluationPeriodListPage() {
     }
   }
 
-  const fetchPeriods = async () => {
+  const fetchSeqRef = useRef(0)
+
+  const fetchPeriods = async (overrideFilters = null, overridePage = null, overrideSize = null) => {
+    const reqSeq = ++fetchSeqRef.current
     setLoading(true)
     try {
-      const params = {}
-      if (searchTerm.trim()) params.keyword = searchTerm.trim()
-      if (semesterFilter) params.semesterId = semesterFilter
-      if (statusFilter) params.status = statusFilter
+      const kw = overrideFilters ? (overrideFilters.searchTerm ?? "") : searchTerm
+      const sem = overrideFilters ? (overrideFilters.semesterFilter ?? "") : semesterFilter
+      const st = overrideFilters ? (overrideFilters.statusFilter ?? "") : statusFilter
+      const targetPage = overridePage ?? page
+      const targetSize = overrideSize ?? pageSize
+
+      const params = {
+        page: Math.max(targetPage - 1, 0),
+        size: targetSize,
+      }
+      if (kw.trim()) params.keyword = kw.trim()
+      if (sem) params.semesterId = sem
+      if (st) params.status = st
 
       const data = await evaluationPeriodService.searchPeriods(params)
-      setPeriods(Array.isArray(data) ? data : [])
+      if (reqSeq !== fetchSeqRef.current) return
+      if (Array.isArray(data)) {
+        setPeriods(data)
+        setTotalItems(data.length)
+      } else if (data && Array.isArray(data.content)) {
+        setPeriods(data.content)
+        setTotalItems(data.totalElements ?? data.content.length)
+      } else {
+        setPeriods([])
+        setTotalItems(0)
+      }
     } catch (err) {
+      if (reqSeq !== fetchSeqRef.current) return
       console.error("Lỗi tải danh sách kỳ chấm:", err)
       toast.error("Không thể tải danh sách kỳ chấm ĐRL")
     } finally {
-      setLoading(false)
+      if (reqSeq === fetchSeqRef.current) {
+        setLoading(false)
+      }
+    }
+  }
+
+  const handleSearch = (e) => {
+    if (e) e.preventDefault()
+    if (page !== 1) {
+      setPage(1)
+    } else {
+      fetchPeriods(null, 1, pageSize)
+    }
+  }
+
+  const handleResetFilters = () => {
+    const hasFilterChange = Boolean(searchTerm !== "" || semesterFilter !== "" || statusFilter !== "" || page !== 1)
+    setSearchTerm("")
+    setSemesterFilter("")
+    setStatusFilter("")
+    setPage(1)
+    if (!hasFilterChange) {
+      fetchPeriods({ searchTerm: "", semesterFilter: "", statusFilter: "" }, 1, pageSize)
     }
   }
 
@@ -291,38 +358,78 @@ export default function EvaluationPeriodListPage() {
 
   useEffect(() => {
     fetchPeriods()
-  }, [searchTerm, semesterFilter, statusFilter])
+  }, [searchTerm, semesterFilter, statusFilter, page, pageSize])
+
+  // Danh sách các phiên bản biểu mẫu ở trạng thái ACTIVE (BR-KCDRL-03)
+  const activeFormVersions = useMemo(
+    () => (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE"),
+    [options.formVersions]
+  )
+
+  // Tập ID học kỳ đã có phiên bản biểu mẫu ACTIVE gắn riêng
+  const semesterIdsWithActiveForm = useMemo(
+    () =>
+      new Set(
+        activeFormVersions
+          .map((fv) => (fv.semesterId != null ? String(fv.semesterId) : null))
+          .filter(Boolean)
+      ),
+    [activeFormVersions]
+  )
+
+  const semestersWithActiveForm = useMemo(
+    () => (options.semesters || []).filter((s) => semesterIdsWithActiveForm.has(String(s.id))),
+    [options.semesters, semesterIdsWithActiveForm]
+  )
+
+  // Ưu tiên chọn học kỳ mặc định đã có biểu mẫu ACTIVE; không tự chọn học kỳ không có biểu mẫu hợp lệ
+  const pickDefaultSemester = (semesters = [], formVersions = []) => {
+    if (!Array.isArray(semesters) || semesters.length === 0) return null
+    const activeForms = (formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
+    const semIdsWithForm = new Set(
+      activeForms
+        .map((fv) => (fv.semesterId != null ? String(fv.semesterId) : null))
+        .filter(Boolean)
+    )
+    const hasGlobalActiveForm = activeForms.some((fv) => fv.semesterId == null)
+
+    const activeWithForm = semesters.find((s) => s.isActive && semIdsWithForm.has(String(s.id)))
+    if (activeWithForm) return activeWithForm
+
+    const anyWithForm = semesters.find((s) => semIdsWithForm.has(String(s.id)))
+    if (anyWithForm) return anyWithForm
+
+    if (hasGlobalActiveForm) {
+      return semesters.find((s) => s.isActive) || semesters[0]
+    }
+
+    return null
+  }
 
   // Hiển thị đầy đủ tất cả phiên bản biểu mẫu hợp lệ (ACTIVE), ưu tiên phiên bản cùng học kỳ lên đầu
   const availableFormVersions = useMemo(() => {
-    const activeList = (options.formVersions || []).filter(
-      (fv) => !fv.status || fv.status === "ACTIVE"
-    )
-    if (!createForm.semesterId) return activeList
-    return [...activeList].sort((a, b) => {
+    if (!createForm.semesterId) return activeFormVersions
+    return [...activeFormVersions].sort((a, b) => {
       const aMatch = String(a.semesterId) === String(createForm.semesterId) ? 0 : 1
       const bMatch = String(b.semesterId) === String(createForm.semesterId) ? 0 : 1
       return aMatch - bMatch
     })
-  }, [options.formVersions, createForm.semesterId])
+  }, [activeFormVersions, createForm.semesterId])
 
   // Hiển thị đầy đủ phiên bản biểu mẫu hợp lệ (ACTIVE) trong modal chỉnh sửa
   const availableFormVersionsForEdit = useMemo(() => {
-    const activeList = (options.formVersions || []).filter(
-      (fv) => !fv.status || fv.status === "ACTIVE"
-    )
-    if (!editForm.semesterId) return activeList
-    return [...activeList].sort((a, b) => {
+    if (!editForm.semesterId) return activeFormVersions
+    return [...activeFormVersions].sort((a, b) => {
       const aMatch = String(a.semesterId) === String(editForm.semesterId) ? 0 : 1
       const bMatch = String(b.semesterId) === String(editForm.semesterId) ? 0 : 1
       return aMatch - bMatch
     })
-  }, [options.formVersions, editForm.semesterId])
+  }, [activeFormVersions, editForm.semesterId])
 
   // Open Create Modal
   const handleOpenCreateModal = () => {
-    const defaultSemester = options.semesters?.find((s) => s.isActive)?.id || options.semesters?.[0]?.id || ""
-    const semObj = options.semesters?.find((s) => String(s.id) === String(defaultSemester))
+    const semObj = pickDefaultSemester(options.semesters, options.formVersions)
+    const defaultSemester = semObj?.id || ""
     const today = new Date().toISOString().split("T")[0]
     
     // Gợi ý ngày mặc định
@@ -336,7 +443,7 @@ export default function EvaluationPeriodListPage() {
     d3.setDate(d3.getDate() + 7)
     const deanDeadline = d3.toISOString().split("T")[0]
 
-    const suggestedCode = semObj ? (semObj.semesterCode || `HK${semObj.id}_${semObj.academicYear?.replace("-", "_")}`) : "HK1_2026_2027"
+    const suggestedCode = semObj ? (semObj.semesterCode || `HK${semObj.id}_${semObj.academicYear?.replace("-", "_")}`) : ""
     const activeForms = (options.formVersions || []).filter((fv) => !fv.status || fv.status === "ACTIVE")
     const matchedForm =
       activeForms.find((fv) => defaultSemester && String(fv.semesterId) === String(defaultSemester)) ||
@@ -360,14 +467,18 @@ export default function EvaluationPeriodListPage() {
     loadFormOptions()
   }
 
-  // Tự động chọn học kỳ mặc định nếu danh mục mới tải xong khi modal đang mở
+  // Tự động chọn học kỳ mặc định có biểu mẫu ACTIVE nếu danh mục mới tải xong khi modal đang mở
   useEffect(() => {
     if (createModalOpen && !createForm.semesterId && options.semesters?.length > 0) {
-      const defaultSem = options.semesters.find((s) => s.isActive) || options.semesters[0]
+      const defaultSem = pickDefaultSemester(options.semesters, options.formVersions)
       if (defaultSem) {
+        const matchedForm =
+          activeFormVersions.find((fv) => String(fv.semesterId) === String(defaultSem.id)) ||
+          activeFormVersions[0]
         setCreateForm((prev) => ({
           ...prev,
           semesterId: String(defaultSem.id),
+          formVersionId: prev.formVersionId || (matchedForm ? String(matchedForm.id) : ""),
           periodCode:
             prev.periodCode ||
             defaultSem.semesterCode ||
@@ -375,7 +486,7 @@ export default function EvaluationPeriodListPage() {
         }))
       }
     }
-  }, [createModalOpen, createForm.semesterId, options.semesters])
+  }, [createModalOpen, createForm.semesterId, options.semesters, options.formVersions, activeFormVersions])
 
   // Auto-select active form version when availableFormVersions updates
   useEffect(() => {
@@ -383,6 +494,19 @@ export default function EvaluationPeriodListPage() {
       setCreateForm((prev) => ({ ...prev, formVersionId: String(availableFormVersions[0].id) }))
     }
   }, [createModalOpen, availableFormVersions, createForm.formVersionId])
+
+  // Kiểm tra chồng lấn khoảng thời gian [startDate, deanDeadline] với kỳ đang mở (DANG_MO)
+  const findOverlappingActivePeriod = (startDate, deanDeadline, excludeId = null) => {
+    if (!startDate || !deanDeadline) return null
+    return (periods || []).find((p) => {
+      if (p.status !== "DANG_MO") return false
+      if (excludeId != null && String(p.id) === String(excludeId)) return false
+      const activeStart = p.startDate
+      const activeEnd = p.deanDeadline || p.classDeadline || p.studentDeadline || p.submissionDeadline
+      if (!activeStart || !activeEnd) return false
+      return startDate <= activeEnd && deanDeadline >= activeStart
+    })
+  }
 
   // Handle Create Period
   const handleCreatePeriod = async (e) => {
@@ -414,6 +538,17 @@ export default function EvaluationPeriodListPage() {
       errors.deanDeadline = "Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định"
     }
 
+    // Kiểm tra chồng lấn thời gian với kỳ đang ở trạng thái Đang mở (ACTIVE)
+    if (Object.keys(errors).length === 0) {
+      const overlapping = findOverlappingActivePeriod(createForm.startDate, createForm.deanDeadline)
+      if (overlapping) {
+        const activeEnd = overlapping.deanDeadline || overlapping.classDeadline || overlapping.studentDeadline || overlapping.submissionDeadline
+        const msg = `Khoảng thời gian kỳ chấm (${formatDate(createForm.startDate)} – ${formatDate(createForm.deanDeadline)}) bị chồng lấn với kỳ đang mở '${overlapping.periodCode}' (${formatDate(overlapping.startDate)} – ${formatDate(activeEnd)}). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động.`
+        errors.form = msg
+        toast.error(msg)
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setCreateErrors(errors)
       return
@@ -439,6 +574,7 @@ export default function EvaluationPeriodListPage() {
     } catch (err) {
       const msg = err.response?.data?.message || err.message || "Lỗi tạo kỳ chấm"
       setCreateErrors({ form: msg })
+      toast.error(msg)
     } finally {
       setCreating(false)
     }
@@ -500,6 +636,16 @@ export default function EvaluationPeriodListPage() {
       errors.deanDeadline = "Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định"
     }
 
+    if (Object.keys(errors).length === 0) {
+      const overlapping = findOverlappingActivePeriod(editForm.startDate, editForm.deanDeadline, editForm.id)
+      if (overlapping) {
+        const activeEnd = overlapping.deanDeadline || overlapping.classDeadline || overlapping.studentDeadline || overlapping.submissionDeadline
+        const msg = `Khoảng thời gian kỳ chấm (${formatDate(editForm.startDate)} – ${formatDate(editForm.deanDeadline)}) bị chồng lấn với kỳ đang mở '${overlapping.periodCode}' (${formatDate(overlapping.startDate)} – ${formatDate(activeEnd)}). Không được phép tạo kỳ chồng lấn với kỳ đang hoạt động.`
+        errors.form = msg
+        toast.error(msg)
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors)
       return
@@ -525,6 +671,7 @@ export default function EvaluationPeriodListPage() {
     } catch (err) {
       const msg = err.response?.data?.message || err.message || "Lỗi cập nhật kỳ chấm"
       setEditErrors({ form: msg })
+      toast.error(msg)
     } finally {
       setUpdating(false)
     }
@@ -608,19 +755,75 @@ export default function EvaluationPeriodListPage() {
     setExtendError("")
 
     if (extendForm.extendScope === "ALL") {
-      if (!extendForm.newStudentDeadline) {
-        setExtendError("Vui lòng chọn hạn SV nộp bài mới")
+      const today = new Date().toISOString().split("T")[0]
+      const currentStudent = selectedPeriod?.studentDeadline || selectedPeriod?.submissionDeadline || ""
+      const currentClass = selectedPeriod?.classDeadline || ""
+      const currentDean = selectedPeriod?.deanDeadline || ""
+
+      const nextStudent = extendForm.newStudentDeadline || ""
+      const nextClass = extendForm.newClassDeadline || ""
+      const nextDean = extendForm.newDeanDeadline || ""
+
+      if (!nextStudent) {
+        setExtendError("Vui lòng chọn hạn SV nộp bài")
         return
       }
-      if (selectedPeriod?.studentDeadline && extendForm.newStudentDeadline <= selectedPeriod.studentDeadline) {
-        setExtendError(`Hạn SV nộp mới phải muộn hơn hạn hiện tại (${formatDate(selectedPeriod.studentDeadline)})`)
+      if (!nextClass) {
+        setExtendError("Vui lòng chọn hạn Lớp thẩm định")
         return
       }
-      if (extendForm.newClassDeadline && extendForm.newClassDeadline <= extendForm.newStudentDeadline) {
+      if (!nextDean) {
+        setExtendError("Vui lòng chọn hạn Khoa phê duyệt")
+        return
+      }
+
+      const studentChanged = nextStudent !== currentStudent
+      const classChanged = nextClass !== currentClass
+      const deanChanged = nextDean !== currentDean
+
+      if (!studentChanged && !classChanged && !deanChanged) {
+        setExtendError("Vui lòng gia hạn ít nhất một mốc thời hạn (SV, Lớp hoặc Khoa) muộn hơn hạn hiện tại")
+        return
+      }
+
+      if (studentChanged) {
+        if (currentStudent && nextStudent < currentStudent) {
+          setExtendError(`Hạn SV nộp mới không được sớm hơn hạn hiện tại (${formatDate(currentStudent)})`)
+          return
+        }
+        if (nextStudent <= today) {
+          setExtendError(`Hạn SV nộp mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (classChanged) {
+        if (currentClass && nextClass < currentClass) {
+          setExtendError(`Hạn Lớp thẩm định mới không được sớm hơn hạn hiện tại (${formatDate(currentClass)})`)
+          return
+        }
+        if (nextClass <= today) {
+          setExtendError(`Hạn Lớp thẩm định mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (deanChanged) {
+        if (currentDean && nextDean < currentDean) {
+          setExtendError(`Hạn Khoa phê duyệt mới không được sớm hơn hạn hiện tại (${formatDate(currentDean)})`)
+          return
+        }
+        if (nextDean <= today) {
+          setExtendError(`Hạn Khoa phê duyệt mới phải ở tương lai (sau ngày ${formatDate(today)})`)
+          return
+        }
+      }
+
+      if (nextClass <= nextStudent) {
         setExtendError("Hạn Lớp thẩm định phải sau Hạn SV nộp bài")
         return
       }
-      if (extendForm.newDeanDeadline && extendForm.newDeanDeadline <= extendForm.newClassDeadline) {
+      if (nextDean <= nextClass) {
         setExtendError("Hạn Khoa duyệt lô phải sau Hạn Lớp thẩm định")
         return
       }
@@ -688,8 +891,20 @@ export default function EvaluationPeriodListPage() {
     if (!selectedPeriod) return
     setActionLoading(true)
     try {
-      await evaluationPeriodService.closePeriod(selectedPeriod.id)
-      toast.success("Khóa sổ đợt đánh giá thành công! Dữ liệu đã được niêm phong và sẵn sàng đồng bộ sang Hệ thống Đào tạo.")
+      const closed = await evaluationPeriodService.closePeriod(selectedPeriod.id)
+      if (closed?.sisSyncStatus === "SUCCESS" && closed?.sisSyncAckCode) {
+        toast.success(
+          `Khóa sổ thành công! Đồng bộ SIS/Core: Thành công (${closed.sisSyncedRecords ?? 0} phiếu) — Mã ACK: ${closed.sisSyncAckCode}`,
+          { duration: 7000 }
+        )
+      } else if (closed?.sisSyncStatus === "FAILED") {
+        toast.error(
+          `Đã khóa sổ đợt đánh giá nhưng đồng bộ SIS/Core thất bại (${closed.sisSyncAckCode || "N/A"}): ${closed.sisSyncMessage || ""}`,
+          { duration: 8000 }
+        )
+      } else {
+        toast.success("Khóa sổ đợt đánh giá thành công!")
+      }
       setCloseConfirmModalOpen(false)
       setSelectedPeriod(null)
       fetchPeriods()
@@ -757,6 +972,89 @@ export default function EvaluationPeriodListPage() {
       return []
     }
   }
+
+  const renderPeriodActions = (item) => (
+    <div className="flex items-center justify-center gap-0.5">
+      <ActionViewButton
+        label="Xem chi tiết"
+        onClick={() => handleViewDetail(item)}
+      />
+      {item.status === "CHUA_MO" && (
+        <>
+          <IconButton
+            label="Kích hoạt mở đợt đánh giá"
+            onClick={() => {
+              setSelectedPeriod(item)
+              setOpenConfirmModalOpen(true)
+            }}
+            className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+          >
+            <Play className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Chỉnh sửa đợt đánh giá"
+            onClick={() => handleOpenEditModal(item)}
+            className="text-brand hover:bg-brand-soft hover:text-brand-dark"
+          >
+            <Pencil className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Vô hiệu hóa đợt đánh giá"
+            onClick={() => handleOpenDeactivateModal(item)}
+            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Ban className="size-4" />
+          </IconButton>
+        </>
+      )}
+      {item.status === "DANG_MO" && (
+        <>
+          <IconButton
+            label="Gia hạn thời hạn / Cấp ngoại lệ"
+            onClick={() => handleOpenExtendModal(item)}
+            className="text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+          >
+            <CalendarClock className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Vô hiệu hóa đợt đánh giá"
+            onClick={() => handleOpenDeactivateModal(item)}
+            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Ban className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Khóa sổ & Kết thúc đợt"
+            onClick={() => handleOpenClosePeriodModal(item)}
+            className="text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+          >
+            <Lock className="size-4" />
+          </IconButton>
+        </>
+      )}
+      {item.status === "VO_HIEU_HOA" && (
+        <>
+          <IconButton
+            label="Kích hoạt lại đợt đánh giá"
+            onClick={() => {
+              setSelectedPeriod(item)
+              setOpenConfirmModalOpen(true)
+            }}
+            className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+          >
+            <Play className="size-4" />
+          </IconButton>
+          <IconButton
+            label="Chỉnh sửa đợt đánh giá"
+            onClick={() => handleOpenEditModal(item)}
+            className="text-brand hover:bg-brand-soft hover:text-brand-dark"
+          >
+            <Pencil className="size-4" />
+          </IconButton>
+        </>
+      )}
+    </div>
+  )
 
   const columns = [
     {
@@ -850,95 +1148,36 @@ export default function EvaluationPeriodListPage() {
     {
       key: "status",
       title: "Trạng thái",
-      width: "min-w-[125px] whitespace-nowrap",
-      render: (item) => renderStatusBadge(item.status, item.isLocked),
+      width: "min-w-[140px] whitespace-nowrap",
+      render: (item) => (
+        <div className="space-y-0.5">
+          {renderStatusBadge(item.status, item.isLocked)}
+          {item.status === "DA_DONG" && item.sisSyncStatus === "SUCCESS" && (
+            <div
+              className="text-[10px] font-medium text-emerald-700 flex items-center gap-1"
+              title={`Mã xác nhận SIS/Core: ${item.sisSyncAckCode || ""}`}
+            >
+              <Database className="size-3 shrink-0" />
+              <span>Đã đồng bộ SIS</span>
+            </div>
+          )}
+          {item.status === "DA_DONG" && item.sisSyncStatus === "FAILED" && (
+            <div
+              className="text-[10px] font-medium text-rose-600 flex items-center gap-1"
+              title={item.sisSyncMessage || "Đồng bộ SIS/Core thất bại"}
+            >
+              <AlertCircle className="size-3 shrink-0" />
+              <span>SIS đồng bộ lỗi</span>
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: "actions",
       title: "Thao tác",
       width: "w-[152px] min-w-[152px] text-center",
-      render: (item) => (
-        <div className="flex items-center justify-center gap-0.5">
-          <ActionViewButton
-            label="Xem chi tiết"
-            onClick={() => handleViewDetail(item)}
-          />
-          {item.status === "CHUA_MO" && (
-            <>
-              <IconButton
-                label="Kích hoạt mở đợt đánh giá"
-                onClick={() => {
-                  setSelectedPeriod(item)
-                  setOpenConfirmModalOpen(true)
-                }}
-                className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-              >
-                <Play className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Chỉnh sửa đợt đánh giá"
-                onClick={() => handleOpenEditModal(item)}
-                className="text-brand hover:bg-brand-soft hover:text-brand-dark"
-              >
-                <Pencil className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Vô hiệu hóa đợt đánh giá"
-                onClick={() => handleOpenDeactivateModal(item)}
-                className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-              >
-                <Ban className="size-4" />
-              </IconButton>
-            </>
-          )}
-          {item.status === "DANG_MO" && (
-            <>
-              <IconButton
-                label="Gia hạn thời hạn / Cấp ngoại lệ"
-                onClick={() => handleOpenExtendModal(item)}
-                className="text-amber-600 hover:bg-amber-50 hover:text-amber-700"
-              >
-                <CalendarClock className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Vô hiệu hóa đợt đánh giá"
-                onClick={() => handleOpenDeactivateModal(item)}
-                className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-              >
-                <Ban className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Khóa sổ & Kết thúc đợt"
-                onClick={() => handleOpenClosePeriodModal(item)}
-                className="text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-              >
-                <Lock className="size-4" />
-              </IconButton>
-            </>
-          )}
-          {item.status === "VO_HIEU_HOA" && (
-            <>
-              <IconButton
-                label="Kích hoạt lại đợt đánh giá"
-                onClick={() => {
-                  setSelectedPeriod(item)
-                  setOpenConfirmModalOpen(true)
-                }}
-                className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-              >
-                <Play className="size-4" />
-              </IconButton>
-              <IconButton
-                label="Chỉnh sửa đợt đánh giá"
-                onClick={() => handleOpenEditModal(item)}
-                className="text-brand hover:bg-brand-soft hover:text-brand-dark"
-              >
-                <Pencil className="size-4" />
-              </IconButton>
-            </>
-          )}
-        </div>
-      ),
+      render: (item) => renderPeriodActions(item),
     },
   ]
 
@@ -953,7 +1192,7 @@ export default function EvaluationPeriodListPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Button
             variant="secondary"
             onClick={() => {
@@ -974,29 +1213,38 @@ export default function EvaluationPeriodListPage() {
         </div>
       </div>
 
-      {/* Filter / Search Bar */}
-      <div className="p-4 rounded-xl border border-line bg-white shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
+      {/* Filter / Search Bar (SRS Bảng 3-1: có đầy đủ Tìm kiếm & Xóa bộ lọc) */}
+      <form
+        onSubmit={handleSearch}
+        className="p-4 rounded-xl border border-line bg-white shadow-xs"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+          <div className="flex-1 min-w-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Tìm kiếm mã đợt / biểu mẫu / phạm vi
             </label>
             <input
               type="text"
-              placeholder="VD: HK1_2026_2027, Toàn trường..."
+              placeholder="VD: HK1_2026_2027, Toàn trường, Công nghệ thông tin..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             />
           </div>
 
-          <div>
+          <div className="w-full lg:w-52 shrink-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo học kỳ
             </label>
             <select
               value={semesterFilter}
-              onChange={(e) => setSemesterFilter(e.target.value)}
+              onChange={(e) => {
+                setSemesterFilter(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             >
               <option value="">Tất cả học kỳ</option>
@@ -1008,13 +1256,16 @@ export default function EvaluationPeriodListPage() {
             </select>
           </div>
 
-          <div>
+          <div className="w-full lg:w-44 shrink-0">
             <label className="block text-xs font-medium text-slate-500 mb-1">
               Lọc theo trạng thái
             </label>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand-soft"
             >
               <option value="">Tất cả trạng thái</option>
@@ -1024,11 +1275,131 @@ export default function EvaluationPeriodListPage() {
               <option value="DA_DONG">Đã đóng / Khóa sổ</option>
             </select>
           </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <SearchButton
+              type="submit"
+              className="h-9 px-4 text-xs sm:text-sm whitespace-nowrap shrink-0"
+            >
+              Tìm kiếm
+            </SearchButton>
+            <ResetFilterButton
+              type="button"
+              onClick={handleResetFilters}
+              className="h-9 px-3.5 text-xs sm:text-sm whitespace-nowrap shrink-0 border border-line bg-slate-50 hover:bg-slate-100 text-slate-700"
+            >
+              Xóa bộ lọc
+            </ResetFilterButton>
+          </div>
         </div>
+      </form>
+
+      {/* Mobile / Narrow Viewport Card List (< 768px): hiển thị đầy đủ Trạng thái, Thời hạn & Thao tác không tràn ngang */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="rounded-xl border border-line bg-white p-8 text-center text-sm text-muted shadow-xs">
+            Đang tải dữ liệu...
+          </div>
+        ) : periods.length === 0 ? (
+          <div className="rounded-xl border border-line bg-white p-8 text-center text-sm text-slate-500 shadow-xs">
+            Chưa có kỳ chấm ĐRL nào phù hợp.
+          </div>
+        ) : (
+          periods.map((item, idx) => (
+            <div
+              key={item.id ?? idx}
+              className="rounded-xl border border-line bg-white p-3.5 shadow-xs space-y-3"
+            >
+              {/* Header: STT + Mã đợt + Trạng thái */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-semibold text-muted">
+                      #{(page - 1) * pageSize + idx + 1}
+                    </span>
+                    <span
+                      className="inline-block max-w-full truncate px-1.5 py-0.5 rounded bg-slate-100 text-[11px] font-mono font-semibold text-slate-800 border border-slate-200"
+                      title={item.periodCode}
+                    >
+                      {item.periodCode}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-ink mt-1">
+                    {item.semesterName}
+                    {item.academicYear ? ` • ${item.academicYear}` : ""}
+                  </div>
+                </div>
+                <div className="shrink-0 pt-0.5">
+                  {renderStatusBadge(item.status, item.isLocked)}
+                </div>
+              </div>
+
+              {/* Biểu mẫu & Phạm vi */}
+              <div className="grid grid-cols-1 gap-1.5 text-xs border-t border-line pt-2.5">
+                <div>
+                  <span className="text-muted">Biểu mẫu: </span>
+                  <span className="font-medium text-ink">{item.formName}</span>
+                  {(item.formCode || item.formVersionNo) && (
+                    <span className="ml-1.5 inline-flex items-center gap-1 text-[11px] text-muted">
+                      <span className="font-mono">{item.formCode}</span>
+                      {item.formVersionNo && (
+                        <span className="px-1 rounded bg-emerald-50 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                          {item.formVersionNo}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-muted">Phạm vi: </span>
+                  <span className="font-medium text-slate-700">
+                    {item.applicationScope || "Toàn trường"}
+                  </span>
+                  {item.applicableDepartmentNames && item.applicableDepartmentNames.length > 0 && (
+                    <span className="text-muted">
+                      {" "}({item.applicableDepartmentNames.join(", ")})
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Thời hạn đánh giá */}
+              <div className="rounded-lg bg-slate-50 border border-line/70 px-3 py-2 space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn sinh viên:</span>
+                  <span className="font-medium text-ink inline-flex items-center gap-1.5">
+                    {formatDate(item.studentDeadline || item.submissionDeadline)}
+                    {item.status === "DANG_MO" && item.remainingDays != null && (
+                      <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/70 px-1.5 py-0.2 rounded">
+                        còn {item.remainingDays} ngày
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn cấp lớp:</span>
+                  <span className="font-medium text-ink">{formatDate(item.classDeadline)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">Hạn cấp khoa:</span>
+                  <span className="font-medium text-ink">{formatDate(item.deanDeadline)}</span>
+                </div>
+              </div>
+
+              {/* Thao tác */}
+              <div className="flex items-center justify-between gap-2 border-t border-line pt-2.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
+                  Thao tác
+                </span>
+                {renderPeriodActions(item)}
+              </div>
+            </div>
+          ))
+        )}
       </div>
 
-      {/* Main Table */}
-      <div className="rounded-xl border border-line bg-white overflow-hidden shadow-xs">
+      {/* Main Table (>= 768px) kèm thanh gợi ý cuộn ngang khi tràn */}
+      <div className="hidden md:block shadow-xs">
         <Table
           columns={columns}
           rows={periods}
@@ -1038,6 +1409,19 @@ export default function EvaluationPeriodListPage() {
           emptyText="Chưa có kỳ chấm ĐRL nào phù hợp."
         />
       </div>
+
+      {/* Phân trang chuẩn hệ thống */}
+      <Pagination
+        currentPage={page}
+        pageSize={pageSize}
+        totalItems={totalItems}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize)
+          setPage(1)
+        }}
+        className="mt-4 rounded-xl border border-line"
+      />
 
       {/* ========================================================================= */}
       {/* 1. Modal: Thêm mới kỳ chấm */}
@@ -1123,11 +1507,16 @@ export default function EvaluationPeriodListPage() {
                 className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
               >
                 <option value="">-- Chọn học kỳ --</option>
-                {options.semesters?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.semesterName} ({s.academicYear}) {s.isActive ? "• [Đang kích hoạt]" : ""}
-                  </option>
-                ))}
+                {options.semesters?.map((s) => {
+                  const hasForm = semesterIdsWithActiveForm.has(String(s.id))
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.semesterName} ({s.academicYear})
+                      {hasForm ? " • [Có biểu mẫu ACTIVE]" : ""}
+                      {s.isActive ? " • [Đang kích hoạt]" : ""}
+                    </option>
+                  )
+                })}
               </select>
               {createErrors.semesterId && (
                 <span className="block mt-1 text-xs text-brand">{createErrors.semesterId}</span>
@@ -1156,10 +1545,44 @@ export default function EvaluationPeriodListPage() {
                   </option>
                 ))}
               </select>
-              {availableFormVersions.length === 0 && (
-                <span className="block mt-1 text-xs text-amber-600">
-                  Chưa có phiên bản biểu mẫu đang có hiệu lực nào trong hệ thống.
-                </span>
+              {availableFormVersions.length === 0 ? (
+                <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                  Chưa có phiên bản biểu mẫu ở trạng thái <strong>ACTIVE</strong> trong hệ thống. Vui lòng kích hoạt biểu mẫu tại mục <strong>Phiên bản biểu mẫu</strong> trước khi tạo kỳ chấm.
+                </div>
+              ) : (
+                createForm.semesterId &&
+                !semesterIdsWithActiveForm.has(String(createForm.semesterId)) &&
+                semestersWithActiveForm.length > 0 && (
+                  <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-800 space-y-1.5">
+                    <div>
+                      Học kỳ đang chọn chưa có phiên bản biểu mẫu <strong>ACTIVE</strong> gắn riêng. Bạn có thể dùng biểu mẫu ACTIVE hiện có ở trên hoặc chuyển sang học kỳ đã có biểu mẫu hiệu lực:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {semestersWithActiveForm.map((sem) => (
+                        <button
+                          key={sem.id}
+                          type="button"
+                          onClick={() => {
+                            const matched =
+                              activeFormVersions.find((fv) => String(fv.semesterId) === String(sem.id)) ||
+                              activeFormVersions[0]
+                            setCreateForm((prev) => ({
+                              ...prev,
+                              semesterId: String(sem.id),
+                              formVersionId: matched ? String(matched.id) : prev.formVersionId,
+                              periodCode:
+                                sem.semesterCode ||
+                                `HK${sem.id}_${sem.academicYear?.replace("-", "_")}`,
+                            }))
+                          }}
+                          className="inline-flex items-center rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer transition"
+                        >
+                          Chọn {sem.semesterName} ({sem.academicYear})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
               )}
               {createErrors.formVersionId && (
                 <span className="block mt-1 text-xs text-brand">{createErrors.formVersionId}</span>
@@ -1597,6 +2020,86 @@ export default function EvaluationPeriodListPage() {
               </div>
             </div>
 
+            {/* Trạng thái đồng bộ SIS/Core (Phòng Đào tạo) sau khi khóa sổ */}
+            {(periodDetail.status === "DA_DONG" || periodDetail.sisSyncStatus) && (
+              <div
+                className={`p-4 rounded-xl border space-y-2.5 ${
+                  periodDetail.sisSyncStatus === "SUCCESS"
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : periodDetail.sisSyncStatus === "FAILED"
+                    ? "border-rose-200 bg-rose-50/50"
+                    : "border-amber-200 bg-amber-50/50"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-800">
+                    <Database className="size-4 text-slate-600 shrink-0" />
+                    <span>Trạng thái đồng bộ Hệ thống Đào tạo (SIS/Core)</span>
+                  </div>
+                  {periodDetail.sisSyncStatus === "SUCCESS" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200">
+                      <CheckCircle2 className="size-3.5 text-emerald-600" />
+                      Đồng bộ thành công (ACK)
+                    </span>
+                  ) : periodDetail.sisSyncStatus === "FAILED" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800 border border-rose-200">
+                      <AlertCircle className="size-3.5 text-rose-600" />
+                      Đồng bộ thất bại
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200">
+                      <Clock className="size-3.5 text-amber-600" />
+                      Chưa ghi nhận mã ACK
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Mã giao dịch / ACK SIS</div>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span className="font-mono font-semibold text-slate-800 break-all">
+                        {periodDetail.sisSyncAckCode || "Chưa có"}
+                      </span>
+                      {periodDetail.sisSyncAckCode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(periodDetail.sisSyncAckCode)
+                            toast.success("Đã sao chép mã xác nhận SIS/Core!")
+                          }}
+                          title="Sao chép mã ACK"
+                          className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 shrink-0 cursor-pointer"
+                        >
+                          <Copy className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Thời điểm đồng bộ</div>
+                    <div className="mt-1 font-semibold text-slate-800">
+                      {periodDetail.sisSyncedAt
+                        ? new Date(periodDetail.sisSyncedAt).toLocaleString("vi-VN")
+                        : "–"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white border border-line/80">
+                    <div className="text-[11px] text-muted">Số bản ghi đã chuyển</div>
+                    <div className="mt-1 font-semibold text-slate-800">
+                      {periodDetail.sisSyncedRecords != null ? `${periodDetail.sisSyncedRecords} phiếu` : "–"}
+                    </div>
+                  </div>
+                </div>
+
+                {periodDetail.sisSyncMessage && (
+                  <p className="text-xs text-slate-700 bg-white/80 rounded-lg border border-line/70 px-3 py-2">
+                    {periodDetail.sisSyncMessage}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Danh sách ngoại lệ mở lẻ */}
             {periodDetail.exceptions && parseExceptionsList(periodDetail.exceptions).length > 0 && (
               <div className="p-4 rounded-xl border border-line bg-white space-y-2">
@@ -1717,17 +2220,17 @@ export default function EvaluationPeriodListPage() {
           {extendForm.extendScope === "ALL" && (
             <div className="space-y-3 p-3.5 rounded-lg border border-line bg-white">
               <div className="text-xs text-slate-600">
-                Điều chỉnh các mốc thời hạn đánh giá chung cho toàn trường:
+                Điều chỉnh một hoặc nhiều mốc thời hạn cần gia hạn (có thể giữ nguyên các mốc không thay đổi, đảm bảo thứ tự SV → Lớp → Khoa):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    1. Hạn SV nộp bài mới <span className="text-brand">*</span>
+                    1. Hạn SV nộp bài
                   </label>
                   <input
                     type="date"
                     value={extendForm.newStudentDeadline}
-                    min={selectedPeriod?.studentDeadline || new Date().toISOString().split("T")[0]}
+                    min={selectedPeriod?.studentDeadline || selectedPeriod?.submissionDeadline || new Date().toISOString().split("T")[0]}
                     onChange={(e) => setExtendForm({ ...extendForm, newStudentDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
@@ -1738,12 +2241,18 @@ export default function EvaluationPeriodListPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    2. Hạn Lớp thẩm định mới
+                    2. Hạn Lớp thẩm định
                   </label>
                   <input
                     type="date"
                     value={extendForm.newClassDeadline}
-                    min={extendForm.newStudentDeadline}
+                    min={
+                      selectedPeriod?.classDeadline && extendForm.newStudentDeadline
+                        ? (selectedPeriod.classDeadline > extendForm.newStudentDeadline
+                            ? selectedPeriod.classDeadline
+                            : extendForm.newStudentDeadline)
+                        : (selectedPeriod?.classDeadline || extendForm.newStudentDeadline)
+                    }
                     onChange={(e) => setExtendForm({ ...extendForm, newClassDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
@@ -1754,12 +2263,18 @@ export default function EvaluationPeriodListPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    3. Hạn Khoa phê duyệt mới
+                    3. Hạn Khoa phê duyệt
                   </label>
                   <input
                     type="date"
                     value={extendForm.newDeanDeadline}
-                    min={extendForm.newClassDeadline}
+                    min={
+                      selectedPeriod?.deanDeadline && extendForm.newClassDeadline
+                        ? (selectedPeriod.deanDeadline > extendForm.newClassDeadline
+                            ? selectedPeriod.deanDeadline
+                            : extendForm.newClassDeadline)
+                        : (selectedPeriod?.deanDeadline || extendForm.newClassDeadline)
+                    }
                     onChange={(e) => setExtendForm({ ...extendForm, newDeanDeadline: e.target.value })}
                     className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-brand"
                   />
@@ -1962,7 +2477,7 @@ export default function EvaluationPeriodListPage() {
               </li>
               <li>Niêm phong kết quả đánh giá chính thức của học kỳ.</li>
               <li>
-                Sẵn sàng kết nối và đồng bộ dữ liệu điểm tổng hợp sang <strong>Hệ thống Quản lý Đào tạo (SIS) của Nhà trường</strong>.
+                Tự động gọi API đẩy dữ liệu điểm tổng hợp sang <strong>Hệ thống Quản lý Đào tạo (SIS/Core)</strong> và lưu trạng thái kèm mã xác nhận (ACK) trong nhật ký kiểm toán.
               </li>
             </ol>
           </div>
@@ -2059,6 +2574,11 @@ export default function EvaluationPeriodListPage() {
                     </div>
                     <div className="text-slate-500 text-[11px]">
                       Năm học: <strong>{sem.academicYear}</strong>
+                      {(sem.startDate || sem.endDate) && (
+                        <span className="ml-2">
+                          • Thời gian: {formatDate(sem.startDate)} – {formatDate(sem.endDate)}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -2154,6 +2674,37 @@ export default function EvaluationPeriodListPage() {
             {semesterErrors.academicYear && (
               <span className="block mt-1 text-xs text-brand">{semesterErrors.academicYear}</span>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Ngày bắt đầu <span className="text-brand">*</span>
+              </label>
+              <input
+                type="date"
+                value={semesterForm.startDate}
+                onChange={(e) => setSemesterForm({ ...semesterForm, startDate: e.target.value })}
+                className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand"
+              />
+              {semesterErrors.startDate && (
+                <span className="block mt-1 text-xs text-brand">{semesterErrors.startDate}</span>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Ngày kết thúc <span className="text-brand">*</span>
+              </label>
+              <input
+                type="date"
+                value={semesterForm.endDate}
+                onChange={(e) => setSemesterForm({ ...semesterForm, endDate: e.target.value })}
+                className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-brand"
+              />
+              {semesterErrors.endDate && (
+                <span className="block mt-1 text-xs text-brand">{semesterErrors.endDate}</span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 pt-1">
