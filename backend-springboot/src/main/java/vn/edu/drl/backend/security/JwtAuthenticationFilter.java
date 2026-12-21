@@ -51,19 +51,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (userRepository != null) {
                 Optional<User> userOpt = userRepository.findById(userId);
-                if (userOpt.isPresent()) {
-                    User user = userOpt.get();
-                    if (user.getPasswordChangedAt() != null) {
-                        Object iatMsObj = claims.get("iatMs");
-                        long issuedAtMs = (iatMsObj instanceof Number)
-                                ? ((Number) iatMsObj).longValue()
-                                : (claims.getIssuedAt() != null ? claims.getIssuedAt().getTime() : 0L);
-                        if (issuedAtMs < user.getPasswordChangedAt().toEpochMilli()) {
-                            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "ERR-005",
-                                    "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-                            return;
-                        }
+                if (userOpt.isEmpty()) {
+                    writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "ERR-005",
+                            "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+                    return;
+                }
+                User user = userOpt.get();
+                boolean isDisabled = (user.getStatus() != null && user.getStatus() == 0)
+                        || Boolean.FALSE.equals(user.getIsActive());
+                if (isDisabled) {
+                    writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "ERR-003",
+                            "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
+                    return;
+                }
+                if (user.getPasswordChangedAt() != null) {
+                    Object iatMsObj = claims.get("iatMs");
+                    long issuedAtMs = (iatMsObj instanceof Number)
+                            ? ((Number) iatMsObj).longValue()
+                            : (claims.getIssuedAt() != null ? claims.getIssuedAt().getTime() : 0L);
+                    if (issuedAtMs < user.getPasswordChangedAt().toEpochMilli()) {
+                        writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "ERR-005",
+                                "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+                        return;
                     }
+                }
+                if (user.getRole() != null) {
+                    role = user.getRole().name();
                 }
             }
 
