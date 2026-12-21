@@ -79,7 +79,7 @@ public class UserServiceImpl implements UserService {
     
     public List<UserResponse> findUsers(Long deptId, Long classId, String cohort, String role) {
         List<User> users = hibernateDao.filterUsers(deptId, classId, cohort, role);
-        return users.stream().map(UserResponse::new).toList();
+        return users.stream().map(u -> new UserResponse(u).withoutSignatureSecrets()).toList();
     }
     
     @Transactional

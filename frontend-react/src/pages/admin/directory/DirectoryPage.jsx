@@ -1506,7 +1506,7 @@ export default function DirectoryPage() {
               </p>
               <p>
                 <span className="text-slate-400">Trạng thái chữ ký hiện tại:</span>{" "}
-                {!grantSigModalUser.signatureSpecimenUrl ? (
+                {!grantSigModalUser.hasSignature && !grantSigModalUser.signatureSpecimenUrl ? (
                   <span className="text-slate-500">Chưa đăng ký chữ ký</span>
                 ) : grantSigModalUser.isSignatureLocked ? (
                   <span className="text-slate-700 font-medium">Đã khóa bảo mật</span>

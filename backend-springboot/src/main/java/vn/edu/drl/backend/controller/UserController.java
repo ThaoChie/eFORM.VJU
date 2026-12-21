@@ -23,6 +23,7 @@ public class UserController {
     private final UserService service;
     
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<List<UserResponse>> getAll(@RequestParam(required = false) Long deptId,
                                                   @RequestParam(required = false) Long classId,
                                                   @RequestParam(required = false) String cohort,

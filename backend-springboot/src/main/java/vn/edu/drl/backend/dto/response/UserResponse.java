@@ -24,6 +24,7 @@ public class UserResponse {
     private LocalDate dob;
     private String academicCohort;
     private Boolean isSigner;
+    private Boolean hasSignature;
     private String signatureSpecimenUrl;
     private String signatureHash;
     private Instant signatureRegisteredAt;
@@ -116,6 +117,7 @@ public class UserResponse {
         this.dob = user.getDob();
         this.academicCohort = user.getAcademicCohort();
         this.isSigner = user.getIsSigner();
+        this.hasSignature = user.getSignatureSpecimenUrl() != null && !user.getSignatureSpecimenUrl().trim().isEmpty();
         this.signatureSpecimenUrl = user.getSignatureSpecimenUrl();
         this.signatureHash = user.getSignatureHash();
         this.signatureRegisteredAt = user.getSignatureRegisteredAt();
@@ -176,5 +178,11 @@ public class UserResponse {
                 }
             }
         } catch (Exception ignored) {}
+    }
+
+    public UserResponse withoutSignatureSecrets() {
+        this.signatureSpecimenUrl = null;
+        this.signatureHash = null;
+        return this;
     }
 }
