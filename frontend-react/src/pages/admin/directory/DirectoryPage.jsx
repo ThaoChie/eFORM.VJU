@@ -87,7 +87,10 @@ export default function DirectoryPage() {
       import("../../../lib/axios/client").then(({ client }) => {
         client.get("/departments").then(res => setDepartments(res || []));
         client.get("/majors").then(res => setMajors(Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])));
-        client.get("/directory/users?role=STUDENT").then(res => setStudents(res || []));
+        client.get("/directory/users").then(res => {
+          const all = Array.isArray(res) ? res : [];
+          setStudents(all.filter(u => (u.role === "STUDENT" || u.role === "CLASS_LEADER") && u.status !== 0 && u.isActive !== false));
+        });
       });
     }
   }, [active, fetchItems]);

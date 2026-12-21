@@ -104,26 +104,45 @@ public class ClassServiceImpl implements ClassService {
     @Override
     @Transactional
     public ClassResponse create(ClassRequest req) {
-        if (repository.findByClassCode(req.getClassCode()).isPresent()) {
-            throw new vn.edu.drl.backend.exception.BusinessException("Mã lớp đã tồn tại");
+        String code = req.getClassCode() != null ? req.getClassCode().trim().toUpperCase() : "";
+        String name = req.getClassName() != null ? req.getClassName().trim() : "";
+        String cohort = req.getAcademicCohort() != null ? req.getAcademicCohort().trim() : "";
+        if (code.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("VAL-ADM03-01: Mã lớp không được để trống.");
+        }
+        if (name.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("VAL-ADM03-01: Tên lớp không được để trống.");
+        }
+        if (cohort.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("VAL-ADM03-01: Niên khóa (academicCohort) không được để trống.");
+        }
+        if (repository.findByClassCode(code).isPresent()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-031: Mã lớp đã tồn tại");
+        }
+        if (req.getMajorId() == null && req.getDeptId() == null) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-033: Vui lòng chọn Khoa hoặc Ngành cho lớp học.");
         }
         ClassEntity c = new ClassEntity();
-        c.setClassCode(req.getClassCode());
-        c.setClassName(req.getClassName());
-        c.setAcademicCohort(req.getAcademicCohort());
+        c.setClassCode(code);
+        c.setClassName(name);
+        c.setAcademicCohort(cohort);
         c.setStatus(req.getStatus() != null ? req.getStatus() : 1);
         if (req.getMajorId() != null) {
-            majorRepo.findById(req.getMajorId()).ifPresent(m -> {
-                c.setMajor(m);
-                if (m.getDepartment() != null) {
-                    c.setDepartment(m.getDepartment());
-                }
-            });
-        } else if (req.getDeptId() != null) {
-            deptRepo.findById(req.getDeptId()).ifPresent(c::setDepartment);
+            var major = majorRepo.findById(req.getMajorId())
+                    .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("ERR-033: Không tìm thấy ngành học với ID: " + req.getMajorId()));
+            c.setMajor(major);
+            if (major.getDepartment() != null) {
+                c.setDepartment(major.getDepartment());
+            }
+        } else {
+            var dept = deptRepo.findById(req.getDeptId())
+                    .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("ERR-033: Không tìm thấy khoa với ID: " + req.getDeptId()));
+            c.setDepartment(dept);
         }
         ClassEntity saved = repository.save(c);
-        updateOfficers(saved.getId(), req.getLeaderIds(), req.getDeputyIds());
+        if (req.getLeaderIds() != null || req.getDeputyIds() != null) {
+            updateOfficers(saved.getId(), req.getLeaderIds(), req.getDeputyIds());
+        }
         return mapToResponse(saved);
     }
 
@@ -131,21 +150,33 @@ public class ClassServiceImpl implements ClassService {
     @Transactional
     public ClassResponse update(Long id, ClassRequest req) {
         ClassEntity c = repository.findById(id).orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("Không tìm thấy lớp"));
-        c.setClassName(req.getClassName());
-        c.setAcademicCohort(req.getAcademicCohort());
+        String name = req.getClassName() != null ? req.getClassName().trim() : "";
+        String cohort = req.getAcademicCohort() != null ? req.getAcademicCohort().trim() : "";
+        if (name.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("VAL-ADM03-01: Tên lớp không được để trống.");
+        }
+        if (cohort.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("VAL-ADM03-01: Niên khóa (academicCohort) không được để trống.");
+        }
+        c.setClassName(name);
+        c.setAcademicCohort(cohort);
         if (req.getStatus() != null) c.setStatus(req.getStatus());
         if (req.getMajorId() != null) {
-            majorRepo.findById(req.getMajorId()).ifPresent(m -> {
-                c.setMajor(m);
-                if (m.getDepartment() != null) {
-                    c.setDepartment(m.getDepartment());
-                }
-            });
+            var major = majorRepo.findById(req.getMajorId())
+                    .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("ERR-033: Không tìm thấy ngành học với ID: " + req.getMajorId()));
+            c.setMajor(major);
+            if (major.getDepartment() != null) {
+                c.setDepartment(major.getDepartment());
+            }
         } else if (req.getDeptId() != null) {
-            deptRepo.findById(req.getDeptId()).ifPresent(c::setDepartment);
+            var dept = deptRepo.findById(req.getDeptId())
+                    .orElseThrow(() -> new vn.edu.drl.backend.exception.BusinessException("ERR-033: Không tìm thấy khoa với ID: " + req.getDeptId()));
+            c.setDepartment(dept);
         }
         ClassEntity saved = repository.save(c);
-        updateOfficers(saved.getId(), req.getLeaderIds(), req.getDeputyIds());
+        if (req.getLeaderIds() != null || req.getDeputyIds() != null) {
+            updateOfficers(saved.getId(), req.getLeaderIds(), req.getDeputyIds());
+        }
         return mapToResponse(saved);
     }
 
