@@ -3,6 +3,7 @@ package vn.edu.drl.backend.controller;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
@@ -30,26 +31,31 @@ public class UserController {
     }
     
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<UserResponse> create(@Valid @RequestBody UserRequest req) {
         return ApiResponse.success(service.create(req));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<UserResponse> update(@PathVariable Long id, @Valid @RequestBody UserRequest req) {
         return ApiResponse.success(service.update(id, req));
     }
 
     @PutMapping("/{id}/toggle-status")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<UserResponse> toggleStatus(@PathVariable Long id) {
         return ApiResponse.success(service.toggleStatus(id));
     }
 
     @PutMapping("/{id}/grant-signature-change")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<UserResponse> grantSignatureChange(@PathVariable Long id) {
         return ApiResponse.success(service.grantSignatureChange(id));
     }
     
     @GetMapping("/template-excel")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> downloadTemplate() {
         byte[] data = service.generateExcelTemplate();
         return ResponseEntity.ok()
@@ -59,12 +65,14 @@ public class UserController {
     }
     
     @PostMapping("/import")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> importExcel(@RequestParam("file") MultipartFile file, 
                                       @RequestParam(defaultValue = "true") boolean preview) {
         return ApiResponse.success(service.importFromExcel(file, preview));
     }
     
     @GetMapping("/export")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> exportExcel(@RequestParam(required = false) Long deptId,
                                               @RequestParam(required = false) Long classId,
                                               @RequestParam(required = false) String cohort,
@@ -76,6 +84,7 @@ public class UserController {
     }
 
     @PostMapping("/signature")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<Map<String, Object>> updateSignature(@RequestBody Map<String, String> body) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (currentUserId == null) {
@@ -89,6 +98,7 @@ public class UserController {
     }
 
     @PostMapping("/signature/check")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<Map<String, Object>> checkSignature(@RequestBody Map<String, String> body) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (currentUserId == null) {
@@ -103,6 +113,7 @@ public class UserController {
     }
 
     @GetMapping("/signature/history")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<List<vn.edu.drl.backend.model.SignatureHistory>> getSignatureHistory() {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (currentUserId == null) {
@@ -112,7 +123,7 @@ public class UserController {
     }
 
     @PostMapping("/{id}/signature")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Map<String, Object>> adminUploadSignature(@PathVariable Long id, @RequestBody Map<String, String> body) {
         return ApiResponse.success(service.updateSignature(id, body != null ? body.get("signature") : null));
     }
