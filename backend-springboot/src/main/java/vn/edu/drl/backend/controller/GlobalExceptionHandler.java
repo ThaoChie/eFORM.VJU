@@ -9,6 +9,7 @@ import org.springframework.security.access.AccessDeniedException;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.NoSuchElementException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -55,17 +56,37 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error("DUPLICATE_DATA", msg), HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(NoSuchElementException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotFoundException(NoSuchElementException ex) {
+        String msg = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "ERR-007: Không tìm thấy tài nguyên yêu cầu.";
+        return new ResponseEntity<>(ApiResponse.error("NOT_FOUND", msg), HttpStatus.NOT_FOUND);
+    }
+
     @ExceptionHandler({RuntimeException.class, vn.edu.drl.backend.exception.BusinessException.class})
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(RuntimeException ex) {
         String msg = ex.getMessage();
-        if (msg != null && (msg.contains("403") || msg.contains("FORBIDDEN") || msg.contains("Forbidden"))) {
-            return new ResponseEntity<>(ApiResponse.error("FORBIDDEN", msg.replace("403 Forbidden: ", "").replace("403: ", "")), HttpStatus.FORBIDDEN);
-        }
-        if (msg != null && msg.contains("409")) {
-            return new ResponseEntity<>(ApiResponse.error("CONFLICT", msg.replace("409 CONFLICT: ", "")), HttpStatus.CONFLICT);
-        }
-        if (msg != null && msg.contains("422")) {
-            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", msg.replace("422: ", "")), HttpStatus.UNPROCESSABLE_ENTITY);
+        if (msg != null) {
+            String trimmed = msg.trim();
+            if (trimmed.equalsIgnoreCase("UNAUTHORIZED")) {
+                return new ResponseEntity<>(ApiResponse.error("UNAUTHORIZED", "ERR-002: Email hoặc mật khẩu không chính xác."), HttpStatus.UNAUTHORIZED);
+            }
+            if (trimmed.startsWith("ACCOUNT_DISABLED")) {
+                return new ResponseEntity<>(ApiResponse.error("ACCOUNT_DISABLED", trimmed.replaceFirst("^ACCOUNT_DISABLED:\\s*", "")), HttpStatus.FORBIDDEN);
+            }
+            if (trimmed.matches("(?i)^(403\\b|FORBIDDEN\\b).*")) {
+                return new ResponseEntity<>(ApiResponse.error("FORBIDDEN", trimmed.replaceFirst("(?i)^(403\\s*Forbidden:\\s*|403:\\s*|FORBIDDEN:\\s*)", "")), HttpStatus.FORBIDDEN);
+            }
+            if (trimmed.matches("(?i)^(409\\b|CONFLICT\\b|FORM_LOCKED\\b).*")) {
+                return new ResponseEntity<>(ApiResponse.error("CONFLICT", trimmed.replaceFirst("(?i)^(409\\s*CONFLICT:\\s*|409:\\s*|CONFLICT:\\s*)", "")), HttpStatus.CONFLICT);
+            }
+            if (trimmed.matches("(?i)^(422\\b|INVALID_TRANSITION\\b).*")) {
+                return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", trimmed.replaceFirst("(?i)^(422:\\s*|INVALID_TRANSITION:\\s*)", "")), HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+            if (trimmed.matches("(?i)^(404\\b|NOT_FOUND\\b|ERR-007\\b|ERR-048\\b).*")) {
+                return new ResponseEntity<>(ApiResponse.error("NOT_FOUND", trimmed.replaceFirst("(?i)^(404:\\s*|NOT_FOUND:\\s*)", "")), HttpStatus.NOT_FOUND);
+            }
         }
         return new ResponseEntity<>(ApiResponse.error("BAD_REQUEST", ex.getMessage()), HttpStatus.BAD_REQUEST);
     }
