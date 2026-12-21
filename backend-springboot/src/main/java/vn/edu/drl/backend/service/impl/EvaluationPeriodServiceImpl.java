@@ -886,7 +886,7 @@ public class EvaluationPeriodServiceImpl implements EvaluationPeriodService {
         LocalDate today = LocalDate.now();
         LocalDate targetDeadline = p.getStudentDeadline() != null ? p.getStudentDeadline() : p.getSubmissionDeadline();
         long remaining = (targetDeadline != null)
-                ? Math.max(0, ChronoUnit.DAYS.between(today, targetDeadline))
+                ? ChronoUnit.DAYS.between(today, targetDeadline)
                 : 0;
 
         Long totalSubmissions = 0L;

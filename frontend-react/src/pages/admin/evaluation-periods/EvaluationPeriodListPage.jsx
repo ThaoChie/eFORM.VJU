@@ -1129,9 +1129,15 @@ export default function EvaluationPeriodListPage() {
             <span className="text-muted w-[62px] shrink-0 inline-block">Sinh viên:</span>
             <span className="font-medium text-ink">{formatDate(item.studentDeadline || item.submissionDeadline)}</span>
             {item.status === "DANG_MO" && item.remainingDays != null && (
-              <span className="text-[10px] text-amber-700 bg-amber-50 px-1 rounded ml-0.5">
-                còn {item.remainingDays} ngày
-              </span>
+              item.remainingDays < 0 ? (
+                <span className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200/70 px-1 rounded ml-0.5 font-medium">
+                  Đã quá hạn
+                </span>
+              ) : (
+                <span className="text-[10px] text-amber-700 bg-amber-50 px-1 rounded ml-0.5">
+                  còn {item.remainingDays} ngày
+                </span>
+              )
             )}
           </div>
           <div className="text-slate-600 flex items-center gap-1 whitespace-nowrap">
@@ -1370,9 +1376,15 @@ export default function EvaluationPeriodListPage() {
                   <span className="font-medium text-ink inline-flex items-center gap-1.5">
                     {formatDate(item.studentDeadline || item.submissionDeadline)}
                     {item.status === "DANG_MO" && item.remainingDays != null && (
-                      <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/70 px-1.5 py-0.2 rounded">
-                        còn {item.remainingDays} ngày
-                      </span>
+                      item.remainingDays < 0 ? (
+                        <span className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200/70 px-1.5 py-0.2 rounded font-medium">
+                          Đã quá hạn
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/70 px-1.5 py-0.2 rounded">
+                          còn {item.remainingDays} ngày
+                        </span>
+                      )
                     )}
                   </span>
                 </div>
@@ -1629,7 +1641,7 @@ export default function EvaluationPeriodListPage() {
                         }}
                         className="rounded border-slate-300 text-brand focus:ring-brand"
                       />
-                      <span>{dept.deptName}</span>
+                      <span>{dept.deptCode ? `${dept.deptCode} - ${dept.deptName}` : dept.deptName}</span>
                     </label>
                   )
                 })}
@@ -1856,7 +1868,7 @@ export default function EvaluationPeriodListPage() {
                         }}
                         className="rounded border-slate-300 text-brand"
                       />
-                      <span>{dept.deptName}</span>
+                      <span>{dept.deptCode ? `${dept.deptCode} - ${dept.deptName}` : dept.deptName}</span>
                     </label>
                   )
                 })}
