@@ -155,6 +155,7 @@ export default function DirectoryPage() {
         )}
         {isActive ? (
           <IconButton label="Vô hiệu hóa" tooltipAlign="right" onClick={async () => {
+            if (!window.confirm(`Bạn có chắc chắn muốn vô hiệu hóa "${r.name || r.code || r.fullName || ""}"?`)) return;
             try {
               const { client } = await import("../../../lib/axios/client");
               await client.put(`/${active}/${r.id}/toggle-status`);
@@ -167,6 +168,7 @@ export default function DirectoryPage() {
           </IconButton>
         ) : (
           <IconButton label="Kích hoạt" tooltipAlign="right" onClick={async () => {
+            if (!window.confirm(`Bạn có chắc chắn muốn kích hoạt lại "${r.name || r.code || r.fullName || ""}"?`)) return;
             try {
               const { client } = await import("../../../lib/axios/client");
               await client.put(`/${active}/${r.id}/toggle-status`);
@@ -278,6 +280,7 @@ export default function DirectoryPage() {
           )}
           {r.status === 1 ? (
             <IconButton label="Vô hiệu hóa" onClick={async () => {
+              if (!window.confirm(`Bạn có chắc chắn muốn vô hiệu hóa "${r.name || r.code || r.fullName || ""}"?`)) return;
               try { const { client } = await import("../../../lib/axios/client"); await client.put(`/${active}/${r.id}/toggle-status`); fetchItems(active); } 
               catch (e) { toast.error(e.response?.data?.message || "Không thể vô hiệu hóa"); }
             }}>
@@ -285,6 +288,7 @@ export default function DirectoryPage() {
             </IconButton>
           ) : (
             <IconButton label="Kích hoạt" onClick={async () => {
+              if (!window.confirm(`Bạn có chắc chắn muốn kích hoạt lại "${r.name || r.code || r.fullName || ""}"?`)) return;
               try { const { client } = await import("../../../lib/axios/client"); await client.put(`/${active}/${r.id}/toggle-status`); fetchItems(active); } 
               catch (e) { toast.error("Lỗi kích hoạt"); }
             }}>
@@ -412,7 +416,13 @@ export default function DirectoryPage() {
         if (filters.cohort && r.academicCohort && !r.academicCohort.toLowerCase().includes(filters.cohort.trim().toLowerCase())) return false;
         if (filters.query) {
           const q = filters.query.trim().toLowerCase();
-          return r.code?.toLowerCase().includes(q) || r.name?.toLowerCase().includes(q) || r.majorName?.toLowerCase().includes(q) || r.deptName?.toLowerCase().includes(q);
+          return (
+            r.code?.toLowerCase().includes(q) ||
+            r.name?.toLowerCase().includes(q) ||
+            r.majorName?.toLowerCase().includes(q) ||
+            r.deptName?.toLowerCase().includes(q) ||
+            r.academicCohort?.toLowerCase().includes(q)
+          );
         }
         return true;
       });
@@ -767,7 +777,7 @@ export default function DirectoryPage() {
 
   return (
     <>
-      <PageTitle title="Danh bạ đơn vị" description="Hệ thống được phát triển bởi nhóm sinh viên Trường Đại học Việt Nhật" />
+      <PageTitle title="Danh bạ đơn vị" description="Dữ liệu danh mục được ghi trực tiếp, không qua quy trình duyệt" />
       <div className="mb-4 flex overflow-x-auto border-b border-line custom-scrollbar">
         {tabs.map(([key, label]) => (
           <button
@@ -800,7 +810,16 @@ export default function DirectoryPage() {
         const currentData = rows.slice((page - 1) * pageSize, page * pageSize);
         return (
           <Card className="p-0">
-            <Table columns={columns.filter(c => !hiddenCols[c.key])} rows={currentData} loading={loading} emptyMessage="Không có dữ liệu danh mục" />
+            <Table
+              columns={columns.filter(c => !hiddenCols[c.key])}
+              rows={currentData}
+              loading={loading}
+              emptyMessage={
+                Boolean(filters.query?.trim() || (filters.status && filters.status !== "Tất cả") || filters.dept || filters.major || filters.role || filters.cohort)
+                  ? "Không tìm thấy kết quả phù hợp"
+                  : "Không có dữ liệu danh mục"
+              }
+            />
             <Pagination
               currentPage={page}
               pageSize={pageSize}
@@ -1447,7 +1466,9 @@ export default function DirectoryPage() {
                   }));
                 }}>
                   <option value="">Chọn Lớp...</option>
-                  {classes.map(c => <option key={c.id} value={c.id}>{c.classCode || c.code} - {c.className || c.name}</option>)}
+                  {classes
+                    .filter(c => (c.status !== 0 && c.status !== "Vô hiệu hóa") || c.id === form.classId)
+                    .map(c => <option key={c.id} value={c.id}>{c.classCode || c.code} - {c.className || c.name}</option>)}
                 </Select>
               )}
 
