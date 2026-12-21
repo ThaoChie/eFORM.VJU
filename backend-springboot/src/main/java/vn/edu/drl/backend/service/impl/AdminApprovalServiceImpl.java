@@ -43,6 +43,9 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
     private final WorkflowService workflowService;
     private final UserRepository userRepository;
     private final ProfileCorrectionRequestRepository profileCorrectionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private vn.edu.drl.backend.dao.AuditLogRepository auditLogRepository;
     private final NotificationService notificationService;
 
     @Override
@@ -170,8 +173,42 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
         } else if ("SCORE_FORM".equalsIgnoreCase(type)) {
             ScoreForm form = scoreFormRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy phiếu điểm rèn luyện"));
+            if (Boolean.TRUE.equals(form.getIsLocked())) {
+                throw new RuntimeException("409 CONFLICT: Phiếu đã bị khóa, không thể phê duyệt.");
+            }
+            if (form.getStatus() != ScoreFormStatus.SUBMITTED && form.getStatus() != ScoreFormStatus.CLASS_APPROVED) {
+                throw new RuntimeException("422: Chỉ có thể phê duyệt phiếu đang ở trạng thái chờ duyệt (SUBMITTED hoặc CLASS_APPROVED).");
+            }
+            ScoreFormStatus oldStatus = form.getStatus();
+            java.math.BigDecimal finalTotal = form.getClassTotal() != null
+                    ? form.getClassTotal()
+                    : (form.getStudentTotal() != null ? form.getStudentTotal() : java.math.BigDecimal.ZERO);
+            form.setFinalTotal(finalTotal);
+            form.setRanking(calculateRanking(finalTotal));
             form.setStatus(ScoreFormStatus.DEAN_APPROVED);
+            form.setIsLocked(true);
             scoreFormRepository.save(form);
+
+            if (auditLogRepository != null) {
+                User reviewer = currentUserId != null ? userRepository.findById(currentUserId).orElse(null) : null;
+                vn.edu.drl.backend.model.AuditLog audit = new vn.edu.drl.backend.model.AuditLog();
+                audit.setScoreForm(form);
+                audit.setUser(reviewer);
+                audit.setAction("ADMIN_APPROVE_FORM");
+                audit.setFromStatus(oldStatus.name());
+                audit.setToStatus(ScoreFormStatus.DEAN_APPROVED.name());
+                audit.setNote(reason != null && !reason.isBlank() ? reason : "Quản trị viên phê duyệt trực tiếp từ hàng đợi.");
+                auditLogRepository.save(audit);
+            }
+            if (form.getStudent() != null) {
+                notificationService.createNotification(
+                        form.getStudent().getId(),
+                        "Phiếu ĐRL đã được phê duyệt",
+                        "Phiếu đánh giá điểm rèn luyện của bạn đã được phê duyệt hoàn tất (" + finalTotal + " điểm - " + form.getRanking() + ").",
+                        NotificationType.APPROVE,
+                        "/student/submissions/" + form.getId()
+                );
+            }
         } else if ("PROFILE_CORRECTION".equalsIgnoreCase(type)) {
             ProfileCorrectionRequest pcr = profileCorrectionRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy yêu cầu điều chỉnh hồ sơ"));
@@ -222,7 +259,12 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
         if ("FORM_VERSION".equalsIgnoreCase(type)) {
             FormVersion form = formVersionRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy phiên bản biểu mẫu"));
-            formVersionService.deactivateTemplate(id, reason);
+            if (form.getStatus() == FormVersionStatus.DRAFT) {
+                form.setStatus(FormVersionStatus.INACTIVE);
+                formVersionRepository.save(form);
+            } else {
+                formVersionService.deactivateTemplate(id, reason);
+            }
         } else if ("FIELD_CODE".equalsIgnoreCase(type)) {
             FieldMaster field = fieldMasterRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy trường thông tin"));
@@ -253,5 +295,16 @@ public class AdminApprovalServiceImpl implements AdminApprovalService {
         } else {
             throw new RuntimeException("Loại đối tượng không hợp lệ: " + type);
         }
+    }
+
+    private String calculateRanking(java.math.BigDecimal score) {
+        if (score == null) return "Kém";
+        int s = score.intValue();
+        if (s >= 90) return "Xuất sắc";
+        if (s >= 80) return "Tốt";
+        if (s >= 65) return "Khá";
+        if (s >= 50) return "Trung bình";
+        if (s >= 35) return "Yếu";
+        return "Kém";
     }
 }

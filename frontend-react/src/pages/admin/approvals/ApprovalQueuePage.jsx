@@ -244,22 +244,26 @@ export default function ApprovalQueuePage() {
             >
               Đóng
             </CancelButton>
-            <Button
-              variant="danger"
-              disabled={processing}
-              loading={processing}
-              onClick={handleReject}
-            >
-              <XCircle className="size-4 mr-1" />
-              Từ chối
-            </Button>
-            <ConfirmButton
-              disabled={processing}
-              loading={processing}
-              onClick={handleApprove}
-            >
-              Phê duyệt
-            </ConfirmButton>
+            {!["APPROVED", "DEAN_APPROVED", "REJECTED", "ACTIVE"].includes(String(detail?.status || "").toUpperCase()) && (
+              <>
+                <Button
+                  variant="danger"
+                  disabled={processing}
+                  loading={processing}
+                  onClick={handleReject}
+                >
+                  <XCircle className="size-4 mr-1" />
+                  Từ chối
+                </Button>
+                <ConfirmButton
+                  disabled={processing}
+                  loading={processing}
+                  onClick={handleApprove}
+                >
+                  Phê duyệt
+                </ConfirmButton>
+              </>
+            )}
           </div>
         }
       >
