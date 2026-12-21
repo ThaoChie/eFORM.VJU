@@ -1,5 +1,6 @@
 package vn.edu.drl.backend.controller;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
@@ -14,26 +15,31 @@ public class ClassController {
     private final ClassService service;
     
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<?> getAll() {
         return ApiResponse.success(service.findAll());
     }
     
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> create(@Valid @RequestBody ClassRequest req) {
         return ApiResponse.success(service.create(req));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> update(@PathVariable Long id, @Valid @RequestBody ClassRequest req) {
         return ApiResponse.success(service.update(id, req));
     }
 
     @PutMapping("/{id}/toggle-status")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> toggleStatus(@PathVariable Long id) {
         return ApiResponse.success(service.toggleStatus(id));
     }
 
     @GetMapping("/template-excel")
+    @PreAuthorize("hasRole('ADMIN')")
     public org.springframework.http.ResponseEntity<byte[]> downloadTemplate() {
         byte[] data = service.generateExcelTemplate();
         return org.springframework.http.ResponseEntity.ok()
@@ -43,6 +49,7 @@ public class ClassController {
     }
 
     @PostMapping("/import")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> importClasses(@RequestParam("file") MultipartFile file, 
                                         @RequestParam(value = "dryRun", required = false) Boolean dryRun,
                                         @RequestParam(value = "preview", required = false) Boolean preview) {

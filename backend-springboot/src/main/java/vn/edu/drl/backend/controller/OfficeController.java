@@ -1,8 +1,10 @@
 package vn.edu.drl.backend.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import vn.edu.drl.backend.Wrapper.ApiResponse;
@@ -17,26 +19,31 @@ public class OfficeController {
     private final OfficeService service;
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<?> getAll() {
         return ApiResponse.success(service.findAll());
     }
 
     @PostMapping
-    public ApiResponse<?> create(@RequestBody OfficeRequest req) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<?> create(@Valid @RequestBody OfficeRequest req) {
         return ApiResponse.success(service.create(req));
     }
 
     @PutMapping("/{id}")
-    public ApiResponse<?> update(@PathVariable Long id, @RequestBody OfficeRequest req) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<?> update(@PathVariable Long id, @Valid @RequestBody OfficeRequest req) {
         return ApiResponse.success(service.update(id, req));
     }
 
     @PutMapping("/{id}/toggle-status")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> toggleStatus(@PathVariable Long id) {
         return ApiResponse.success(service.toggleStatus(id));
     }
 
     @GetMapping("/template-excel")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> downloadTemplate() {
         byte[] data = service.generateExcelTemplate();
         return ResponseEntity.ok()
@@ -46,6 +53,7 @@ public class OfficeController {
     }
 
     @GetMapping("/export")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> exportExcel() {
         byte[] data = service.exportToExcel();
         return ResponseEntity.ok()
@@ -54,6 +62,7 @@ public class OfficeController {
     }
 
     @PostMapping("/import")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<?> importExcel(@RequestParam("file") MultipartFile file,
                                       @RequestParam(defaultValue = "true") boolean preview) {
         return ApiResponse.success(service.importFromExcel(file, preview));
