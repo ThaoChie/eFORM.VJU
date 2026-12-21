@@ -149,8 +149,24 @@ export default function PublicVerifyPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="rounded-lg bg-canvas p-3">
+                <span className="text-muted block">Họ tên sinh viên</span>
+                <span className="font-semibold text-ink">{info.studentName || "—"}</span>
+              </div>
+              <div className="rounded-lg bg-canvas p-3">
                 <span className="text-muted block">Mã SV (ẩn một phần)</span>
                 <span className="font-mono font-semibold text-ink">{info.studentCodeMasked || "—"}</span>
+              </div>
+              <div className="rounded-lg bg-canvas p-3">
+                <span className="text-muted block">Lớp / Khoa</span>
+                <span className="font-medium text-ink">
+                  {[info.className, info.facultyName].filter(Boolean).join(" — ") || "—"}
+                </span>
+              </div>
+              <div className="rounded-lg bg-canvas p-3">
+                <span className="text-muted block">Học kỳ / Năm học</span>
+                <span className="font-medium text-ink">
+                  {[info.semesterName, info.academicYear].filter(Boolean).join(" — ") || "—"}
+                </span>
               </div>
               <div className="rounded-lg bg-canvas p-3">
                 <span className="text-muted block">Thời điểm chứng nhận</span>
@@ -172,6 +188,24 @@ export default function PublicVerifyPage() {
                 <span className="text-muted block">Mã băm SHA-256 gốc</span>
                 <span className="font-mono text-[11px] break-all text-ink">{info.hash || "—"}</span>
               </div>
+              {Array.isArray(info.signers) && info.signers.length > 0 && (
+                <div className="rounded-lg bg-canvas p-3 sm:col-span-2 space-y-1.5">
+                  <span className="text-muted block font-medium">Các bên đã ký số xác nhận</span>
+                  <div className="divide-y divide-line">
+                    {info.signers.map((s, idx) => (
+                      <div key={idx} className="flex flex-wrap items-center justify-between gap-2 py-1">
+                        <div>
+                          <span className="font-semibold text-ink">{s.signerName || "—"}</span>
+                          <span className="ml-2 text-[11px] text-muted">({s.role || "SIGNER"})</span>
+                        </div>
+                        <span className="text-[11px] text-muted">
+                          {s.signedAt ? new Date(s.signedAt).toLocaleString("vi-VN") : "—"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </Card>
         )}
