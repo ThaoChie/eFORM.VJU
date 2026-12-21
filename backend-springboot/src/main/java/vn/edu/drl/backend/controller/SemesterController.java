@@ -18,11 +18,13 @@ public class SemesterController {
     private final SemesterService semesterService;
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<List<SemesterResponse>> getAllSemesters() {
         return ApiResponse.success(semesterService.getAllSemesters());
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<SemesterResponse> getSemesterById(@PathVariable Long id) {
         return ApiResponse.success(semesterService.getSemesterById(id));
     }
