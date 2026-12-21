@@ -31,21 +31,37 @@ public class FieldMasterController {
     @PreAuthorize("hasAuthority('ADMIN')")
     public ApiResponse<PageWrapper<FieldMasterResponse>> getFields(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        Page<FieldMasterResponse> pageResult = fieldMasterService.getAllFields(
-                PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"))
-        );
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String dataType,
+            @RequestParam(required = false) String status) {
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        boolean hasFilters = (keyword != null && !keyword.trim().isEmpty())
+                || (category != null && !category.trim().isEmpty())
+                || (dataType != null && !dataType.trim().isEmpty())
+                || (status != null && !status.trim().isEmpty());
+        Page<FieldMasterResponse> pageResult = hasFilters
+                ? fieldMasterService.searchFields(keyword, category, dataType, status, pageable)
+                : fieldMasterService.getAllFields(pageable);
         return ApiResponse.success(new PageWrapper<>(pageResult));
+    }
+
+    @GetMapping("/categories")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    public ApiResponse<List<String>> getCategories() {
+        return ApiResponse.success(fieldMasterService.getCategories());
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('ADMIN')")
-    public ApiResponse<FieldMasterResponse> getFieldById(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<FieldMasterResponse>> getFieldById(@PathVariable Long id) {
         try {
-            return ApiResponse.success(fieldMasterService.getFieldById(id));
+            return ResponseEntity.ok(ApiResponse.success(fieldMasterService.getFieldById(id)));
         } catch (RuntimeException ex) {
             if ("NOT_FOUND".equals(ex.getMessage())) {
-                return ApiResponse.error("NOT_FOUND", "Không tìm thấy dữ liệu");
+                return ResponseEntity.status(org.springframework.http.HttpStatus.NOT_FOUND)
+                        .body(ApiResponse.error("NOT_FOUND", "Không tìm thấy trường thông tin."));
             }
             throw ex;
         }
@@ -65,28 +81,41 @@ public class FieldMasterController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('ADMIN')")
-    public ApiResponse<FieldMasterResponse> updateField(
+    public ResponseEntity<ApiResponse<FieldMasterResponse>> updateField(
             @PathVariable Long id, 
             @Valid @RequestBody FieldMasterRequest request) {
         try {
-            return ApiResponse.success(fieldMasterService.updateField(id, request));
+            return ResponseEntity.ok(ApiResponse.success(fieldMasterService.updateField(id, request)));
         } catch (RuntimeException ex) {
-            String msg = ex.getMessage();
-            if (msg.startsWith("VALIDATION_ERROR")) return ApiResponse.error("VALIDATION_ERROR", msg);
-            if (msg.startsWith("FORM_LOCKED")) return ApiResponse.error("FORM_LOCKED", "Không thể sửa field_code đã được sử dụng");
-            if (msg.startsWith("DUPLICATE")) return ApiResponse.error("DUPLICATE", "Mã field_code đã tồn tại");
-            if (msg.startsWith("NOT_FOUND")) return ApiResponse.error("NOT_FOUND", "Không tìm thấy dữ liệu");
+            String msg = ex.getMessage() != null ? ex.getMessage() : "Lỗi cập nhật trường thông tin.";
+            if (msg.startsWith("VALIDATION_ERROR")) {
+                return ResponseEntity.badRequest().body(ApiResponse.error("VALIDATION_ERROR", msg.replace("VALIDATION_ERROR:", "").trim()));
+            }
+            if (msg.startsWith("FORM_LOCKED")) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
+                        .body(ApiResponse.error("FORM_LOCKED", "Không thể sửa mã trường đã được sử dụng trong biểu mẫu."));
+            }
+            if (msg.startsWith("DUPLICATE")) {
+                return ResponseEntity.badRequest().body(ApiResponse.error("DUPLICATE", "Mã trường thông tin đã tồn tại trong hệ thống."));
+            }
+            if (msg.startsWith("NOT_FOUND")) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.NOT_FOUND)
+                        .body(ApiResponse.error("NOT_FOUND", "Không tìm thấy trường thông tin."));
+            }
             throw ex;
         }
     }
 
     @RequestMapping(value = "/{id}/toggle-status", method = {RequestMethod.PATCH, RequestMethod.PUT})
     @PreAuthorize("hasAuthority('ADMIN')")
-    public ApiResponse<FieldMasterResponse> toggleStatus(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<FieldMasterResponse>> toggleStatus(@PathVariable Long id) {
         try {
-            return ApiResponse.success(fieldMasterService.toggleStatus(id));
+            return ResponseEntity.ok(ApiResponse.success(fieldMasterService.toggleStatus(id)));
         } catch (RuntimeException ex) {
-            if ("NOT_FOUND".equals(ex.getMessage())) return ApiResponse.error("NOT_FOUND", "Không tìm thấy dữ liệu");
+            if ("NOT_FOUND".equals(ex.getMessage())) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.NOT_FOUND)
+                        .body(ApiResponse.error("NOT_FOUND", "Không tìm thấy trường thông tin."));
+            }
             throw ex;
         }
     }

@@ -186,9 +186,7 @@ export default function PendingListPage() {
 
   // Open bulk submit modal and validate each selected form (UC-STU-07 4a)
   const handleOpenBulkSubmit = async (targetIds) => {
-    const sig =
-      user?.signatureSpecimenUrl ||
-      (user?.id ? localStorage.getItem(`user_signature_${user.id}`) : null)
+    const sig = user?.signatureSpecimenUrl || null
     if (!sig) {
       toast.error("ERR-015: Bạn chưa đăng ký ảnh chữ ký. Vui lòng đăng ký tại \"Chữ ký của tôi\".")
       navigate("/student/signature")
@@ -245,9 +243,7 @@ export default function PendingListPage() {
   }
 
   const handleConfirmBulkSubmit = async () => {
-    const sig =
-      user?.signatureSpecimenUrl ||
-      (user?.id ? localStorage.getItem(`user_signature_${user.id}`) : null)
+    const sig = user?.signatureSpecimenUrl || null
     const validTargets = bulkSubmitCheckList.filter((x) => x.valid && x.selected)
     if (validTargets.length === 0) {
       toast.error("Không có phiếu hợp lệ nào được chọn.")

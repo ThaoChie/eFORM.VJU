@@ -48,9 +48,6 @@ export const useAuthStore = create((set) => ({
       user.role = normalizeRole(user.role);
       try {
         localStorage.setItem('user', JSON.stringify(user));
-        if (user?.id && user?.signatureSpecimenUrl) {
-          localStorage.setItem(`user_signature_${user.id}`, user.signatureSpecimenUrl);
-        }
       } catch {}
       
       set({ user, token, loading: false })
@@ -68,9 +65,6 @@ export const useAuthStore = create((set) => ({
         user.role = normalizeRole(user.role);
         try {
           localStorage.setItem('user', JSON.stringify(user));
-          if (user?.id && user?.signatureSpecimenUrl) {
-            localStorage.setItem(`user_signature_${user.id}`, user.signatureSpecimenUrl);
-          }
         } catch {}
         set({ user, token });
         return user;
@@ -87,12 +81,12 @@ export const useAuthStore = create((set) => ({
     localStorage.removeItem('user')
     localStorage.removeItem('user_signature')
 
-    // Xóa bộ nhớ tạm draft khi đăng xuất (giữ lại user_signature_<id> để đối chiếu chống trùng lặp chữ ký ERR-014 giữa các tài khoản)
+    // Xóa bộ nhớ tạm draft và toàn bộ dữ liệu chữ ký cũ trong localStorage khi đăng xuất
     try {
       const keysToRemove = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
-        if (k && k.startsWith('drl_compose_draft')) {
+        if (k && (k.startsWith('drl_compose_draft') || k.startsWith('user_signature'))) {
           keysToRemove.push(k)
         }
       }

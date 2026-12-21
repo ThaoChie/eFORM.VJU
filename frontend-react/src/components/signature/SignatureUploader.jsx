@@ -38,19 +38,12 @@ export default function SignatureUploader({ level = 1 }) {
   const user = useAuthStore((s) => s.user)
   const { registerSignature } = useSubmissionStore()
 
-  const userStorageKey = user?.id ? `user_signature_${user.id}` : null
-
   const hasExistingSignature = Boolean(
     isValidSignatureImage(user?.signatureSpecimenUrl) &&
     !user.signatureSpecimenUrl.startsWith("data:image/svg+xml")
   )
-  const hasValidUnlockWindow = Boolean(
-    user?.signatureUnlockedUntil && new Date(user.signatureUnlockedUntil).getTime() > Date.now()
-  )
-  // Khóa cứng chữ ký sau khi đã đăng ký; chỉ cho phép thay đổi khi Admin mở quyền còn hiệu lực
-  const isLocked = Boolean(
-    hasExistingSignature && (user?.isSignatureLocked === true || !hasValidUnlockWindow)
-  )
+  // BUS-AUTH03-04: Người dùng có thể chủ động cập nhật lại chữ ký cá nhân (không khóa cứng sau lần lưu đầu)
+  const isLocked = false
   const [inputMode, setInputMode] = useState("upload") // "upload" | "draw"
   const [historyList, setHistoryList] = useState([])
   const [isEditing, setIsEditing] = useState(false)
@@ -157,14 +150,10 @@ export default function SignatureUploader({ level = 1 }) {
     }
 
     const ext = file.name ? file.name.split(".").pop().toLowerCase() : ""
-    const isAcceptedFormat = [
-      "image/png",
-      "image/jpeg",
-      "image/jpg",
-      "image/webp",
-      "image/heic",
-      "image/heif",
-    ].includes(file.type?.toLowerCase()) || ["png", "jpg", "jpeg", "webp", "heic", "heif"].includes(ext)
+    const mimeType = (file.type || "").toLowerCase()
+    const isAcceptedFormat =
+      ["image/png", "image/jpeg", "image/jpg"].includes(mimeType) &&
+      (!ext || ["png", "jpg", "jpeg"].includes(ext))
 
     if (file.size > MAX_SIGNATURE_SIZE_BYTES) {
       setPreview(null)
@@ -174,40 +163,17 @@ export default function SignatureUploader({ level = 1 }) {
 
     if (!isAcceptedFormat) {
       setPreview(null)
-      toast.error("Định dạng file không hợp lệ. Chỉ chấp nhận ảnh PNG, JPG, JPEG, WEBP hoặc HEIC.")
-      return setError("Chỉ nhận file ảnh PNG, JPG, JPEG, WEBP hoặc HEIC với dung lượng tối đa 2MB.")
+      toast.error("ERR-011: Định dạng file không hợp lệ. Chỉ chấp nhận ảnh PNG, JPG, JPEG.")
+      return setError("ERR-011: Chỉ nhận file ảnh PNG, JPG, JPEG với dung lượng tối đa 2MB.")
     }
     setError("")
 
-    let fileToProcess = file
+    const fileToProcess = file
     const heicDetected = await isHeicFile(file)
-
     if (heicDetected) {
-      try {
-        toast.loading("Đang tự động chuyển đổi ảnh iPhone (HEIC) sang PNG chuẩn...", { id: "heic-convert" })
-        const heic2any = (await import("heic2any")).default
-        const conversionResult = await heic2any({
-          blob: file,
-          toType: "image/png",
-          quality: 0.95,
-        })
-        const convertedBlob = Array.isArray(conversionResult) ? conversionResult[0] : conversionResult
-        if (convertedBlob.size > MAX_SIGNATURE_SIZE_BYTES) {
-          toast.dismiss("heic-convert")
-          setPreview(null)
-          toast.error(ERR_MAX_SIZE_MSG)
-          return setError(ERR_MAX_SIZE_MSG)
-        }
-        fileToProcess = new File([convertedBlob], (file.name || "signature").replace(/\.[^.]+$/, ".png"), {
-          type: "image/png",
-        })
-        toast.success("Đã tự động chuyển đổi ảnh sang PNG chuẩn!", { id: "heic-convert" })
-      } catch (heicErr) {
-        toast.dismiss("heic-convert")
-        console.warn("Lỗi chuyển đổi HEIC:", heicErr)
-        setPreview(null)
-        return setError("File ảnh này chụp từ iPhone (định dạng HEIC ẩn dưới đuôi file). Trình duyệt không thể trực tiếp hiển thị. Bạn vui lòng chụp lại màn hình ảnh chữ ký hoặc xuất ảnh sang định dạng PNG/JPG chuẩn rồi tải lên lại nhé.")
-      }
+      setPreview(null)
+      toast.error("ERR-011: Không hỗ trợ ảnh HEIC/HEIF. Vui lòng chọn ảnh PNG hoặc JPG/JPEG.")
+      return setError("ERR-011: Không hỗ trợ ảnh HEIC/HEIF. Vui lòng chọn ảnh PNG hoặc JPG/JPEG.")
     }
 
     const binaryDims = await getFilePixelDimensions(fileToProcess)
@@ -537,28 +503,14 @@ export default function SignatureUploader({ level = 1 }) {
         throw new Error(apiErr?.response?.data?.message || apiErr?.message || "Không thể lưu chữ ký")
       }
 
-      // 2. Lưu vào local storage theo tài khoản hiện tại
-      try {
-        if (userStorageKey) {
-          localStorage.setItem(userStorageKey, finalSignature)
-        }
-        if (user?.id) {
-          localStorage.setItem(`user_signature_${user.id}`, finalSignature)
-          if (rawPreview) {
-            localStorage.setItem(`user_signature_raw_${user.id}`, rawPreview)
-          }
-        }
-      } catch (storageErr) {
-        console.warn("Storage quota warning:", storageErr)
-      }
       registerSignature()
 
-      // 3. Cập nhật auth store state & localStorage user
+      // Cập nhật auth store state (không lưu ảnh chữ ký riêng vào localStorage)
       if (user) {
         const updatedUser = {
           ...user,
           signatureSpecimenUrl: finalSignature,
-          isSignatureLocked: true,
+          isSignatureLocked: false,
           signatureUnlockedUntil: null,
           signatureHash: backendHash || "ENCRYPTED_SHA256",
           signatureRegisteredAt: new Date().toISOString(),
@@ -981,7 +933,7 @@ export default function SignatureUploader({ level = 1 }) {
                       Bấm để chọn hoặc kéo thả ảnh chữ ký của bạn vào đây
                     </span>
                     <span className="mt-1 text-xs text-muted">
-                      Định dạng PNG, JPG, JPEG, WEBP (tối thiểu 300×100px, tối đa 2 MB)
+                      Định dạng PNG, JPG, JPEG (tối thiểu 300×100px, tối đa 2 MB)
                     </span>
                   </>
                 )}
@@ -990,7 +942,7 @@ export default function SignatureUploader({ level = 1 }) {
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp,image/heic,image/heif,.png,.jpg,.jpeg,.webp,.heic,.heif"
+                accept="image/png,image/jpeg,image/jpg,.png,.jpg,.jpeg"
                 className="hidden"
                 onChange={(event) => {
                   const file = event.target.files?.[0]

@@ -121,10 +121,10 @@ export default function FieldCodeDetailPage() {
     {
       key: "version",
       title: "Phiên bản",
-      render: (v) => (
+      render: (v, i) => (
         <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-brand">
           v{v.version}
-          {v.version === field.version && (
+          {i === 0 && v.version === field.version && (
             <span className="text-xs font-medium text-emerald-700">
               (Hiện tại)
             </span>

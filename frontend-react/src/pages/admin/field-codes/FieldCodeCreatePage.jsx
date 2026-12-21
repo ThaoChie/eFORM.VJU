@@ -31,34 +31,59 @@ export default function FieldCodeCreatePage() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(isEdit);
+  const [notFound, setNotFound] = useState(false);
+  const [categories, setCategories] = useState([
+    "COMMON",
+    "HEADER",
+    "FOOTER",
+    "ACADEMIC",
+    "DISCIPLINE",
+    "STUDENT_INFO",
+    "CRITERIA",
+    "SIGNATURE",
+    "SUMMARY",
+  ]);
+
+  useEffect(() => {
+    client.get("/fields/categories")
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) {
+          setCategories((prev) => Array.from(new Set([...prev, ...res])));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (isEdit) {
       const loadField = async () => {
+        setFetching(true);
+        setNotFound(false);
         try {
-          let item = null;
-          try {
-            item = await client.get(`/fields/${id}`);
-          } catch (err) {
-            const res = await client.get("/fields", { params: { page: 0, size: 100 } });
-            item = res.content?.find(x => x.id === Number(id));
-          }
-          if (item) {
+          const item = await client.get(`/fields/${id}`);
+          if (item && item.id) {
             setForm({
               fieldCode: item.fieldCode || "",
               fieldName: item.fieldName || "",
               dataType: item.dataType || "STRING",
               category: item.category || "COMMON",
-              isRequired: item.isRequired || false,
-              minValue: item.minValue || "",
-              maxValue: item.maxValue || "",
+              isRequired: Boolean(item.isRequired),
+              minValue: item.minValue !== null && item.minValue !== undefined ? String(item.minValue) : "",
+              maxValue: item.maxValue !== null && item.maxValue !== undefined ? String(item.maxValue) : "",
               regexPattern: item.regexPattern || "",
               description: item.description || "",
               isActive: item.isActive !== undefined ? item.isActive : true,
             });
+          } else {
+            setNotFound(true);
+            toast.error("Không tìm thấy trường thông tin.");
           }
         } catch (e) {
-          toast.error("Không tải được dữ liệu trường");
+          setNotFound(true);
+          toast.error(e?.response?.data?.message || e?.message || "Không tìm thấy trường thông tin.");
+        } finally {
+          setFetching(false);
         }
       };
       loadField();
@@ -66,16 +91,35 @@ export default function FieldCodeCreatePage() {
   }, [id, isEdit]);
 
   const handleSubmit = async () => {
-    if (!form.fieldCode || !form.fieldName) {
+    const trimmedCode = String(form.fieldCode || "").trim();
+    const trimmedName = String(form.fieldName || "").trim();
+    if (!trimmedCode || !trimmedName) {
       toast.error("Vui lòng nhập Mã trường và Tên trường");
       return;
     }
+    if (trimmedCode.length > 100) {
+      toast.error("Mã trường thông tin không được vượt quá 100 ký tự.");
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]*$/.test(trimmedCode)) {
+      toast.error("ERR-042: Mã trường phải tuân thủ định dạng snake_case (bắt đầu bằng chữ thường, gồm chữ thường, số, gạch dưới).");
+      return;
+    }
     
+    const hasMin = form.minValue !== "" && form.minValue !== null && form.minValue !== undefined;
+    const hasMax = form.maxValue !== "" && form.maxValue !== null && form.maxValue !== undefined;
     const payload = {
       ...form,
-      minValue: form.minValue ? Number(form.minValue) : null,
-      maxValue: form.maxValue ? Number(form.maxValue) : null,
+      fieldCode: trimmedCode,
+      fieldName: trimmedName,
+      minValue: hasMin ? Number(form.minValue) : null,
+      maxValue: hasMax ? Number(form.maxValue) : null,
     };
+
+    if (payload.minValue !== null && payload.maxValue !== null && payload.minValue > payload.maxValue) {
+      toast.error("Giá trị nhỏ nhất phải nhỏ hơn hoặc bằng giá trị lớn nhất.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -94,6 +138,24 @@ export default function FieldCodeCreatePage() {
     }
   };
 
+  if (fetching) {
+    return <div className="p-8 text-center text-muted">Đang tải thông tin trường...</div>;
+  }
+
+  if (isEdit && notFound) {
+    return (
+      <Card className="p-8 text-center space-y-4">
+        <p className="text-red-600 font-semibold">Không tìm thấy trường thông tin có mã #{id}.</p>
+        <div>
+          <Button variant="secondary" onClick={() => navigate("/admin/field-codes")}>
+            <ArrowLeft className="size-4" />
+            Quay lại danh sách
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <>
       <PageTitle
@@ -107,6 +169,7 @@ export default function FieldCodeCreatePage() {
             <Input
               label="Mã trường *"
               placeholder="Ví dụ: student_name"
+              maxLength={100}
               value={form.fieldCode}
               onChange={e => setForm({...form, fieldCode: e.target.value})}
               disabled={isEdit}
@@ -114,6 +177,7 @@ export default function FieldCodeCreatePage() {
             <Input
               label="Tên trường *"
               placeholder="Tên hiển thị"
+              maxLength={255}
               value={form.fieldName}
               onChange={e => setForm({...form, fieldName: e.target.value})}
             />
@@ -122,9 +186,9 @@ export default function FieldCodeCreatePage() {
               value={form.category}
               onChange={e => setForm({...form, category: e.target.value})}
             >
-              <option value="COMMON">COMMON</option>
-              <option value="HEADER">HEADER</option>
-              <option value="FOOTER">FOOTER</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
             </Select>
             <Select 
               label="Kiểu dữ liệu"

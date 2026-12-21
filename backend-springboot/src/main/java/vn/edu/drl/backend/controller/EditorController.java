@@ -129,7 +129,10 @@ public class EditorController {
 
     @DeleteMapping("/cancel-draft")
     @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER')")
-    public ApiResponse<Void> cancelDraft(@RequestParam Long semesterId) {
+    public ApiResponse<Void> cancelDraft(@RequestParam(required = false) Long semesterId) {
+        if (semesterId == null) {
+            throw new vn.edu.drl.backend.exception.BusinessException("Thiếu tham số bắt buộc semesterId.");
+        }
         Long userId = SecurityUtils.getCurrentUserId();
         editorService.cancelDraft(userId, semesterId);
         return ApiResponse.success(null);

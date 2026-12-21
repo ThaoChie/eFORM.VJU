@@ -24,7 +24,30 @@ const formatDate = (dateStr) => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+const DEFAULT_FIELD_CATEGORIES = [
+  "COMMON",
+  "HEADER",
+  "FOOTER",
+  "ACADEMIC",
+  "DISCIPLINE",
+  "STUDENT_INFO",
+  "CRITERIA",
+  "SIGNATURE",
+  "SUMMARY",
+];
+
+const LIST_STATE_KEY = "field_codes_list_state";
+
+const readSavedListState = () => {
+  try {
+    const raw = sessionStorage.getItem(LIST_STATE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+};
+
 export default function FieldCodeListPage() {
+  const savedState = readSavedListState();
   const handleDownloadTemplate = async () => {
     try {
       await downloadExcelTemplate("field-codes", client);
@@ -36,9 +59,10 @@ export default function FieldCodeListPage() {
   };
   const navigate = useNavigate()
   const [data, setData] = useState([])
+  const [categories, setCategories] = useState(DEFAULT_FIELD_CATEGORIES)
   const [loading, setLoading] = useState(true)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [page, setPage] = useState(savedState?.page || 1)
+  const [pageSize, setPageSize] = useState(savedState?.pageSize || 10)
   const [totalPages, setTotalPages] = useState(1)
   const [totalElements, setTotalElements] = useState(0)
   const [colConfig, setColConfig] = useState(false)
@@ -49,21 +73,44 @@ export default function FieldCodeListPage() {
   const [importing, setImporting] = useState(false)
   const [togglingId, setTogglingId] = useState(null)
 
-  // Filters
-  const [filters, setFilters] = useState({
-    keyword: "",
-    category: "",
-    dataType: "",
-    status: ""
-  });
+  // Filters (persisted in sessionStorage so returning from detail/edit keeps filter state)
+  const [filters, setFilters] = useState(
+    savedState?.filters || {
+      keyword: "",
+      category: "",
+      dataType: "",
+      status: ""
+    }
+  );
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(LIST_STATE_KEY, JSON.stringify({ filters, page, pageSize }));
+    } catch {}
+  }, [filters, page, pageSize]);
+
+  useEffect(() => {
+    client.get("/fields/categories")
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) {
+          setCategories(Array.from(new Set([...DEFAULT_FIELD_CATEGORIES, ...res])));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchFields = async () => {
     setLoading(true);
     try {
-      const res = await client.get("/fields", { params: { page: page - 1, size: pageSize } });
+      const params = { page: page - 1, size: pageSize };
+      if (filters.keyword?.trim()) params.keyword = filters.keyword.trim();
+      if (filters.category) params.category = filters.category;
+      if (filters.dataType) params.dataType = filters.dataType;
+      if (filters.status) params.status = filters.status;
+      const res = await client.get("/fields", { params });
       setData(res.content || []);
       setTotalPages(res.totalPages || 1);
-      setTotalElements(res.totalElements || (res.content ? res.content.length : 0));
+      setTotalElements(res.totalElements != null ? res.totalElements : (res.content ? res.content.length : 0));
     } catch (e) {
       toast.error("Lỗi tải danh sách trường thông tin");
     } finally {
@@ -73,7 +120,7 @@ export default function FieldCodeListPage() {
 
   useEffect(() => {
     fetchFields();
-  }, [page, pageSize]);
+  }, [page, pageSize, filters.keyword, filters.category, filters.dataType, filters.status]);
 
   const toggleStatus = async (id) => {
     if (togglingId) return;
@@ -97,25 +144,10 @@ export default function FieldCodeListPage() {
     }
   };
 
-  // Filter local processing since backend API doesn't have filter params yet
-  const filteredData = data.filter(item => {
-    if (filters.keyword) {
-      const q = filters.keyword.trim().toLowerCase();
-      const matchCode = item.fieldCode?.toLowerCase().includes(q);
-      const matchName = item.fieldName?.toLowerCase().includes(q);
-      if (!matchCode && !matchName) return false;
-    }
-    if (filters.category && item.category !== filters.category) return false;
-    if (filters.dataType && item.dataType !== filters.dataType) return false;
-    if (filters.status) {
-      if (filters.status === "ACTIVE" && !item.isActive) return false;
-      if (filters.status === "INACTIVE" && item.isActive) return false;
-    }
-    return true;
-  });
+  const filteredData = data;
 
   const columns = [
-    { key: "stt", title: "STT", render: (_, i) => (page - 1) * 10 + i + 1 },
+    { key: "stt", title: "STT", render: (_, i) => (page - 1) * pageSize + i + 1 },
     {
       key: "code",
       title: "Mã trường",
@@ -214,7 +246,10 @@ export default function FieldCodeListPage() {
         return (
           <FilterBar
             searchQuery={filters.keyword}
-            onSearchChange={(val) => setFilters(prev => ({ ...prev, keyword: val }))}
+            onSearchChange={(val) => {
+              setFilters(prev => ({ ...prev, keyword: val }));
+              setPage(1);
+            }}
             searchPlaceholder="Tìm kiếm theo mã hoặc tên trường..."
             onSearch={() => setPage(1)}
             onReset={() => {
@@ -224,13 +259,13 @@ export default function FieldCodeListPage() {
             extraFilterCount={extraCount}
             cols={3}
           >
-            <Select label="Nhóm trường" value={filters.category} onChange={e => setFilters({...filters, category: e.target.value})}>
+            <Select label="Nhóm trường" value={filters.category} onChange={e => { setFilters({...filters, category: e.target.value}); setPage(1); }}>
               <option value="">Tất cả nhóm</option>
-              <option value="COMMON">COMMON</option>
-              <option value="HEADER">HEADER</option>
-              <option value="FOOTER">FOOTER</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
             </Select>
-            <Select label="Kiểu dữ liệu" value={filters.dataType} onChange={e => setFilters({...filters, dataType: e.target.value})}>
+            <Select label="Kiểu dữ liệu" value={filters.dataType} onChange={e => { setFilters({...filters, dataType: e.target.value}); setPage(1); }}>
               <option value="">Tất cả kiểu</option>
               <option value="STRING">STRING</option>
               <option value="NUMBER">NUMBER</option>
@@ -239,7 +274,7 @@ export default function FieldCodeListPage() {
               <option value="FILE">FILE</option>
               <option value="SIGNATURE">SIGNATURE</option>
             </Select>
-            <Select label="Trạng thái hiệu lực" value={filters.status} onChange={e => setFilters({...filters, status: e.target.value})}>
+            <Select label="Trạng thái hiệu lực" value={filters.status} onChange={e => { setFilters({...filters, status: e.target.value}); setPage(1); }}>
               <option value="">Tất cả trạng thái</option>
               <option value="ACTIVE">Đang hiệu lực</option>
               <option value="INACTIVE">Vô hiệu hóa</option>
@@ -258,9 +293,12 @@ export default function FieldCodeListPage() {
         <Pagination
           currentPage={page}
           pageSize={pageSize}
-          totalItems={totalElements || filteredData.length}
+          totalItems={totalElements}
           onPageChange={setPage}
-          onPageSizeChange={setPageSize}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
           className="mt-4 rounded-xl border border-line"
         />
       </div>

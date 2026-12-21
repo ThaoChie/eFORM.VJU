@@ -569,22 +569,7 @@ public class UserServiceImpl implements UserService {
                 || user.getSignatureSpecimenUrl().contains("DIGITALLY")
                 || user.getSignatureSpecimenUrl().length() < 100;
 
-        // Chỉ cho phép thay đổi chữ ký khi chưa có chữ ký hoặc đã được Admin mở quyền còn hiệu lực
-        if (!isDummyOrCorrupted) {
-            boolean unlockedByAdmin = Boolean.FALSE.equals(user.getIsSignatureLocked())
-                    && user.getSignatureUnlockedUntil() != null
-                    && user.getSignatureUnlockedUntil().isAfter(java.time.Instant.now());
-            if (!unlockedByAdmin) {
-                if (user.getSignatureUnlockedUntil() != null && user.getSignatureUnlockedUntil().isBefore(java.time.Instant.now())) {
-                    user.setIsSignatureLocked(true);
-                    user.setSignatureUnlockedUntil(null);
-                    repository.save(user);
-                }
-                throw new vn.edu.drl.backend.exception.BusinessException(
-                    "ERR-014: Chữ ký số đã bị khóa bảo mật. Chỉ Quản trị viên mới có thể mở quyền thay đổi chữ ký."
-                );
-            }
-        }
+        // BUS-AUTH03-04: Người dùng được phép chủ động thay đổi/cập nhật lại chữ ký cá nhân (hệ thống lưu lịch sử và gửi email thông báo EML-03)
 
         boolean keepingExistingSignature = false;
         if (signatureUrl == null || signatureUrl.trim().isEmpty()) {
@@ -593,13 +578,14 @@ public class UserServiceImpl implements UserService {
                 signatureUrl = user.getSignatureSpecimenUrl();
                 keepingExistingSignature = true;
             } else {
-                throw new RuntimeException("Vui lòng tải lên ảnh chữ ký hợp lệ.");
+                throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Vui lòng tải lên ảnh chữ ký hợp lệ (PNG hoặc JPG/JPEG).");
             }
         }
 
         if (!keepingExistingSignature) {
-            String rawInputSig = signatureUrl;
-            signatureUrl = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(signatureUrl);
+            String rawInputSig = signatureUrl.trim();
+            validateSignatureImageFormat(rawInputSig);
+            signatureUrl = vn.edu.drl.backend.service.engine.ImageConversionUtils.ensureStandardWebImage(rawInputSig);
             String convertedSig = signatureUrl;
             signatureUrl = vn.edu.drl.backend.service.engine.ImageConversionUtils.removeBackground(signatureUrl);
 
@@ -611,7 +597,7 @@ public class UserServiceImpl implements UserService {
                 String base64Payload = commaIdx >= 0 ? signatureUrl.substring(commaIdx + 1) : signatureUrl;
                 long estimatedBytes = (long) (base64Payload.length() * 0.75);
                 if (estimatedBytes > 2L * 1024 * 1024) {
-                    throw new RuntimeException("ERR-012: File vượt quá dung lượng tối đa 2MB.");
+                    throw new vn.edu.drl.backend.exception.BusinessException("ERR-012: File vượt quá dung lượng tối đa 2MB.");
                 }
             }
         }
@@ -634,11 +620,11 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        // 2. Persist signature & khóa cứng chữ ký sau khi lưu (chỉ Admin mới mở lại quyền thay đổi)
+        // 2. Persist signature (BUS-AUTH03-04: không khóa cứng người dùng sau lần lưu đầu)
         user.setSignatureSpecimenUrl(signatureUrl);
         user.setSignatureHash(hashHex);
         user.setSignatureRegisteredAt(java.time.Instant.now());
-        user.setIsSignatureLocked(true);
+        user.setIsSignatureLocked(false);
         user.setSignatureUnlockedUntil(null);
         repository.saveAndFlush(user);
 
@@ -705,6 +691,48 @@ public class UserServiceImpl implements UserService {
             return List.of();
         }
         return signatureHistoryRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    private void validateSignatureImageFormat(String dataUrl) {
+        if (dataUrl == null || dataUrl.isBlank()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Định dạng ảnh chữ ký không hợp lệ. Chỉ chấp nhận ảnh PNG hoặc JPG/JPEG.");
+        }
+        String lower = dataUrl.toLowerCase();
+        boolean validPrefix = lower.startsWith("data:image/png;base64,")
+                || lower.startsWith("data:image/jpeg;base64,")
+                || lower.startsWith("data:image/jpg;base64,");
+        if (!validPrefix) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Định dạng ảnh chữ ký không hợp lệ. Chỉ chấp nhận ảnh PNG hoặc JPG/JPEG.");
+        }
+        int commaIdx = dataUrl.indexOf(',');
+        if (commaIdx < 0) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Dữ liệu ảnh chữ ký không hợp lệ.");
+        }
+        String base64Payload = dataUrl.substring(commaIdx + 1).replaceAll("\\s+", "");
+        if (base64Payload.isEmpty()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Dữ liệu ảnh chữ ký trống.");
+        }
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(base64Payload);
+        } catch (IllegalArgumentException e) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Dữ liệu ảnh chữ ký không phải Base64 hợp lệ.");
+        }
+        if (bytes.length > 2L * 1024 * 1024) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-012: File vượt quá dung lượng tối đa 2MB.");
+        }
+        boolean isPng = bytes.length >= 4
+                && (bytes[0] & 0xFF) == 0x89
+                && (bytes[1] & 0xFF) == 0x50
+                && (bytes[2] & 0xFF) == 0x4E
+                && (bytes[3] & 0xFF) == 0x47;
+        boolean isJpeg = bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF;
+        if (!isPng && !isJpeg) {
+            throw new vn.edu.drl.backend.exception.BusinessException("ERR-011: Nội dung tệp không phải ảnh PNG hoặc JPG/JPEG hợp lệ.");
+        }
     }
 
     private byte[] encryptSignatureBytes(byte[] plainBytes, Long userId) throws Exception {

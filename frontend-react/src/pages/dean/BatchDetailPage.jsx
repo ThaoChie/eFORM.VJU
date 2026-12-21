@@ -85,14 +85,10 @@ export default function BatchDetailPage() {
   const [rejectTargetIds, setRejectTargetIds] = useState([])
   const [rejectReason, setRejectReason] = useState("")
 
-  // Dean signature specimen
+  // Dean signature specimen (strictly from auth store / API)
   const deanSig = useMemo(() => {
     if (!user) return null
-    return (
-      (user?.id ? localStorage.getItem(`user_signature_${user.id}`) : null) ||
-      user.signatureSpecimenUrl ||
-      null
-    )
+    return user.signatureSpecimenUrl || null
   }, [user])
 
   // Phân loại danh sách phiếu

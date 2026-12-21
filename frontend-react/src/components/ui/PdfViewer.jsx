@@ -506,18 +506,10 @@ export default function PdfViewer({
   const [cleanClassSig, setCleanClassSig] = useState(null)
   const [cleanDeanSig, setCleanDeanSig] = useState(null)
 
-  // Robust student signature resolution (strictly scoped to student, read-only)
+  // Robust student signature resolution (strictly from API / auth store, never localStorage)
   const effectiveStudentSig = useMemo(() => {
     if (studentSignature) return studentSignature
     if (user?.signatureSpecimenUrl) return user.signatureSpecimenUrl
-    const uId = user?.id || user?.studentId
-    if (uId) {
-      try {
-        return localStorage.getItem(`user_signature_${uId}`) || null
-      } catch {
-        return null
-      }
-    }
     return null
   }, [studentSignature, user])
 

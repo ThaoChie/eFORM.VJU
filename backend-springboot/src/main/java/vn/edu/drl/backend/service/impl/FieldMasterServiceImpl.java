@@ -52,6 +52,45 @@ public class FieldMasterServiceImpl implements FieldMasterService {
     }
 
     @Override
+    public Page<FieldMasterResponse> searchFields(String keyword, String category, String dataType, String status, Pageable pageable) {
+        if (pageable.getSort().isUnsorted()) {
+            pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.ASC, "id"));
+        }
+        String kw = (keyword != null && !keyword.trim().isEmpty()) ? keyword.trim() : null;
+        String cat = (category != null && !category.trim().isEmpty()) ? category.trim() : null;
+        FieldDataType parsedType = null;
+        if (dataType != null && !dataType.trim().isEmpty()) {
+            try {
+                parsedType = FieldDataType.valueOf(dataType.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {}
+        }
+        Boolean activeFilter = null;
+        if (status != null && !status.trim().isEmpty()) {
+            if ("ACTIVE".equalsIgnoreCase(status.trim()) || "true".equalsIgnoreCase(status.trim())) {
+                activeFilter = true;
+            } else if ("INACTIVE".equalsIgnoreCase(status.trim()) || "false".equalsIgnoreCase(status.trim())) {
+                activeFilter = false;
+            }
+        }
+        if (kw == null && cat == null && parsedType == null && activeFilter == null) {
+            return fieldMasterRepository.findAll(pageable).map(FieldMasterResponse::new);
+        }
+        return fieldMasterRepository.searchFields(kw, cat, parsedType, activeFilter, pageable).map(FieldMasterResponse::new);
+    }
+
+    @Override
+    public List<String> getCategories() {
+        List<String> dbCats = fieldMasterRepository.findDistinctCategories();
+        LinkedHashSet<String> merged = new LinkedHashSet<>(List.of(
+                "COMMON", "HEADER", "FOOTER", "ACADEMIC", "DISCIPLINE", "STUDENT_INFO", "CRITERIA", "SIGNATURE", "SUMMARY"
+        ));
+        if (dbCats != null) {
+            merged.addAll(dbCats);
+        }
+        return new ArrayList<>(merged);
+    }
+
+    @Override
     public FieldMasterResponse getFieldById(Long id) {
         FieldMaster field = fieldMasterRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("NOT_FOUND"));
@@ -138,7 +177,11 @@ public class FieldMasterServiceImpl implements FieldMasterService {
             throw new RuntimeException("ERR-043: Không được vô hiệu hóa trường vùng ký mặc định của hệ thống.");
         }
         boolean current = field.getIsActive() != null ? field.getIsActive() : true;
+        if (fieldMasterHistoryRepository.findByFieldIdOrderByIdDesc(id).isEmpty()) {
+            saveHistory(field);
+        }
         field.setIsActive(!current);
+        field.setVersion(incrementVersion(field.getVersion()));
         field.setUpdatedAt(Instant.now());
         field = fieldMasterRepository.save(field);
         saveHistory(field);
@@ -190,25 +233,37 @@ public class FieldMasterServiceImpl implements FieldMasterService {
     }
 
     private void validateRequest(FieldMasterRequest request, Long excludeId) {
-        if (request.getFieldCode() == null || !request.getFieldCode().matches("^[a-z][a-z0-9_]*$")) {
-            throw new RuntimeException("ERR-042: field_code phải tuân thủ định dạng snake_case (chữ thường, số, gạch dưới).");
+        if (request.getFieldCode() == null || request.getFieldCode().trim().isEmpty()) {
+            throw new RuntimeException("Mã trường thông tin không được để trống.");
+        }
+        if (request.getFieldCode().length() > 100) {
+            throw new RuntimeException("Mã trường thông tin không được vượt quá 100 ký tự.");
+        }
+        if (!request.getFieldCode().matches("^[a-z][a-z0-9_]*$")) {
+            throw new RuntimeException("ERR-042: Mã trường phải tuân thủ định dạng snake_case (bắt đầu bằng chữ thường, gồm chữ thường, số, gạch dưới).");
         }
         if (request.getMinValue() != null && request.getMaxValue() != null) {
             if (request.getMinValue().compareTo(request.getMaxValue()) > 0) {
-                throw new RuntimeException("VALIDATION_ERROR: min_value must be <= max_value");
+                throw new RuntimeException("Giá trị nhỏ nhất phải nhỏ hơn hoặc bằng giá trị lớn nhất.");
             }
         }
         if (request.getRegexPattern() != null && !request.getRegexPattern().isEmpty()) {
             try {
                 Pattern.compile(request.getRegexPattern());
             } catch (PatternSyntaxException e) {
-                throw new RuntimeException("VALIDATION_ERROR: Invalid regex pattern");
+                throw new RuntimeException("Biểu thức chính quy (Regex) không hợp lệ.");
             }
         }
         if (excludeId == null) {
             if (fieldMasterRepository.existsByFieldCode(request.getFieldCode())) {
-                throw new RuntimeException("DUPLICATE: field_code exists");
+                throw new RuntimeException("Mã trường thông tin đã tồn tại trong hệ thống.");
             }
+        } else {
+            fieldMasterRepository.findByFieldCode(request.getFieldCode()).ifPresent(existing -> {
+                if (!existing.getId().equals(excludeId)) {
+                    throw new RuntimeException("Mã trường thông tin đã tồn tại trong hệ thống.");
+                }
+            });
         }
     }
 

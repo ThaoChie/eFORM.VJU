@@ -10,6 +10,8 @@ import java.util.List;
 
 public interface FieldMasterService {
     Page<FieldMasterResponse> getAllFields(Pageable pageable);
+    Page<FieldMasterResponse> searchFields(String keyword, String category, String dataType, String status, Pageable pageable);
+    List<String> getCategories();
     FieldMasterResponse getFieldById(Long id);
     List<FieldMasterHistoryResponse> getFieldHistories(Long id);
     FieldMasterResponse createField(FieldMasterRequest request);

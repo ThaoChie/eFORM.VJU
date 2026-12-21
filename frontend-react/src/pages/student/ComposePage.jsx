@@ -146,7 +146,6 @@ export default function ComposePage() {
         }))
         if (freshUser.signatureSpecimenUrl && freshUser.id) {
           try {
-            localStorage.setItem(`user_signature_${freshUser.id}`, freshUser.signatureSpecimenUrl)
             localStorage.setItem("user", JSON.stringify({ ...freshUser, role: freshUser.role?.toLowerCase()?.replace("_", "-") }))
           } catch {}
         }
@@ -304,27 +303,12 @@ export default function ComposePage() {
     }
   }
 
-  // Current active signature image specimen (strictly scoped to current user account)
-  const userStorageKey = user?.id ? `user_signature_${user.id}` : null
+  // Current active signature image specimen (strictly from API / auth store, never localStorage user_signature_*)
   const currentSignatureImg = useMemo(() => {
     if (isValidSignatureImage(studentSignature)) return studentSignature
     if (isValidSignatureImage(user?.signatureSpecimenUrl)) return user.signatureSpecimenUrl
-    const uIds = [user?.id, user?.studentId, user?.userID, user?.userCode].filter(Boolean)
-    for (const id of uIds) {
-      try {
-        const val = localStorage.getItem(`user_signature_${id}`)
-        if (isValidSignatureImage(val)) return val
-      } catch {}
-    }
-    try {
-      const stored = JSON.parse(localStorage.getItem("user") || "{}")
-      if (isValidSignatureImage(stored?.signatureSpecimenUrl)) return stored.signatureSpecimenUrl
-      if (stored?.id && isValidSignatureImage(localStorage.getItem(`user_signature_${stored.id}`))) {
-        return localStorage.getItem(`user_signature_${stored.id}`)
-      }
-    } catch {}
     return null
-  }, [user, userStorageKey, studentSignature])
+  }, [user, studentSignature])
 
   // Toolbar Action 3: Đẩy duyệt (Pre-submission validation & signature check)
   const handleSubmitClick = async () => {

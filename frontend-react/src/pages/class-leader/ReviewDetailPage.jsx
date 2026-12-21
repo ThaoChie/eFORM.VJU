@@ -64,13 +64,9 @@ export default function ReviewDetailPage() {
     }
   }, [authUser])
 
-  // Class leader signature
+  // Class leader signature (strictly from auth store / API)
   const classLeaderSig = useMemo(() => {
-    return (
-      (currentUser?.id ? localStorage.getItem(`user_signature_${currentUser.id}`) : null) ||
-      currentUser?.signatureSpecimenUrl ||
-      null
-    )
+    return currentUser?.signatureSpecimenUrl || null
   }, [currentUser])
 
   // Conflict of interest check (BUS-CLS02-04)
@@ -722,10 +718,7 @@ export default function ReviewDetailPage() {
                     : {}
                 }
                 classScores={scores}
-                studentSignature={
-                  detail?.studentSignature ||
-                  (detail?.studentId ? localStorage.getItem(`user_signature_${detail.studentId}`) : null)
-                }
+                studentSignature={detail?.studentSignature || null}
                 classSignature={
                   detail?.status === "CLASS_APPROVED" || detail?.status === "FACULTY_APPROVED" || detail?.status === "DEAN_APPROVED"
                     ? detail?.classSignature

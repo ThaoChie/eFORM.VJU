@@ -297,18 +297,19 @@ class UserServiceImplTest {
 
         Map<String, Object> res = service.updateSignature(10L, validSig);
         assertNotNull(res.get("signatureHash"));
-        assertEquals(true, res.get("isSignatureLocked"));
+        assertEquals(false, res.get("isSignatureLocked"));
         verify(signatureLogRepository).save(oldLog);
 
-        // Locked user cannot change signature without admin grant
-        assertThrows(RuntimeException.class, () -> service.updateSignatureSpecimen(10L, validSig));
-
-        // Admin unlocks signature change -> user can update once, then it re-locks
-        user.setIsSignatureLocked(false);
-        user.setSignatureUnlockedUntil(java.time.Instant.now().plus(7, java.time.temporal.ChronoUnit.DAYS));
+        // BUS-AUTH03-04 (QA_05): User can update their own signature without being locked out
         assertNotNull(service.updateSignatureSpecimen(10L, validSig));
-        assertTrue(Boolean.TRUE.equals(user.getIsSignatureLocked()));
+        assertFalse(Boolean.TRUE.equals(user.getIsSignatureLocked()));
         verify(emailService, atLeastOnce()).sendSignatureChangedEmail(eq(user), any());
+
+        // QA_06: Backend rejects SVG, GIF, PDF, and arbitrary strings
+        assertThrows(vn.edu.drl.backend.exception.BusinessException.class,
+                () -> service.updateSignatureSpecimen(10L, "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="));
+        assertThrows(vn.edu.drl.backend.exception.BusinessException.class,
+                () -> service.updateSignatureSpecimen(10L, "not-an-image-string"));
 
         // Signature history + encrypted MinIO storage path (with admin unlock)
         vn.edu.drl.backend.dao.SignatureHistoryRepository mockHistRepo = mock(vn.edu.drl.backend.dao.SignatureHistoryRepository.class);
