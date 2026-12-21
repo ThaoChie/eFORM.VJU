@@ -159,6 +159,7 @@ export default function App() {
             <Guard roles={["student", "class-leader", "class-deputy"]} />
           }
         >
+          <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
           <Route path="/student/dashboard" element={<StudentDashboard />} />
           <Route path="/student/compose" element={<ComposePage />} />
           <Route path="/student/compose/:id" element={<ComposePage />} />
@@ -171,6 +172,7 @@ export default function App() {
           <Route path="/student/signature" element={<MySignaturePage />} />
         </Route>
         <Route element={<Guard roles={["class-leader"]} />}>
+          <Route path="/class-leader" element={<Navigate to="/class-leader/overview" replace />} />
           <Route
             path="/class-leader/overview"
             element={<ClassOverviewPage />}
@@ -186,6 +188,7 @@ export default function App() {
           />
         </Route>
         <Route element={<Guard roles={["dean"]} />}>
+          <Route path="/dean" element={<Navigate to="/dean/dashboard" replace />} />
           <Route path="/dean/dashboard" element={<DeanDashboard />} />
           <Route path="/dean/batches" element={<BatchListPage />} />
           <Route path="/dean/batches/:classId" element={<BatchDetailPage />} />
@@ -196,6 +199,7 @@ export default function App() {
           />
         </Route>
         <Route element={<Guard roles={["admin"]} />}>
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route
             path="/admin/evaluation-periods"
