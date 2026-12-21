@@ -37,22 +37,32 @@ public class OfficeServiceImpl implements OfficeService {
         // office association we track. Since the User model doesn't have an office FK yet,
         // we'll use a workaround: store head info in a separate in-memory map or add a column.
         // Simple approach: find ADMIN users with positionTitle matching office code
+        List<User> admins = userRepository.findByRole(Role.ADMIN);
+        return toResponse(o, admins);
+    }
+
+    private OfficeResponse toResponse(Office o, List<User> admins) {
         String headName = "Chưa chỉ định";
         Long headId = null;
-        // Try to find admin user by positionTitle = officeCode (convention)
-        List<User> admins = userRepository.findAll().stream()
-            .filter(u -> u.getRole() == Role.ADMIN && o.getOfficeCode().equals(u.getPositionTitle()))
-            .collect(Collectors.toList());
-        if (!admins.isEmpty()) {
-            headName = admins.get(0).getFullName();
-            headId = admins.get(0).getId();
+        if (admins != null) {
+            for (User u : admins) {
+                if (o.getOfficeCode() != null && o.getOfficeCode().equals(u.getPositionTitle())) {
+                    headName = u.getFullName();
+                    headId = u.getId();
+                    break;
+                }
+            }
         }
         return new OfficeResponse(o, headName, headId);
     }
 
     @Override
     public List<OfficeResponse> findAll() {
-        return repository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id")).stream().map(this::toResponse).collect(Collectors.toList());
+        List<User> admins = userRepository.findByRole(Role.ADMIN);
+        return repository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"))
+                .stream()
+                .map(o -> toResponse(o, admins))
+                .collect(Collectors.toList());
     }
 
     @Override
