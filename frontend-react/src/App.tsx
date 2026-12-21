@@ -240,6 +240,7 @@ export default function App() {
           <Route path="/admin/field-codes/new" element={<FieldCodeCreatePage />} />
           <Route path="/admin/field-codes/:id" element={<FieldCodeDetailPage />} />
           <Route path="/admin/field-codes/:id/edit" element={<FieldCodeCreatePage />} />
+          <Route path="/admin/directory" element={<Navigate to="/admin/directory/departments" replace />} />
           <Route path="/admin/directory/:tab" element={<DirectoryPage />} />
           <Route
             path="/admin/directory/users/new"

@@ -33,21 +33,32 @@ public class DashboardServiceImpl implements DashboardService {
     private final NotificationRepository notificationRepository;
     private final EvaluationPeriodRepository evaluationPeriodRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private FieldMasterRepository fieldMasterRepository;
+
     private static final List<Role> STUDENT_ROLES = List.of(Role.STUDENT, Role.CLASS_LEADER);
 
     @Override
     @Transactional(readOnly = true)
     public AdminDashboardResponse getAdminDashboard() {
-        long totalStudents = userRepository.countByRoleIn(STUDENT_ROLES);
+        long totalStudents = userRepository.countByRoleInAndStatus(STUDENT_ROLES, 1);
         long completedForms = scoreFormRepository.countByStatus(ScoreFormStatus.DEAN_APPROVED);
-        long pendingApprovals = scoreFormRepository.countByStatusIn(List.of(ScoreFormStatus.SUBMITTED, ScoreFormStatus.CLASS_APPROVED));
-        double completionRate = totalStudents > 0 ? Math.round((completedForms * 100.0 / totalStudents) * 10.0) / 10.0 : 0.0;
+        long pendingForms = scoreFormRepository.countByStatusIn(List.of(ScoreFormStatus.SUBMITTED, ScoreFormStatus.CLASS_APPROVED));
+        long pendingFormVersions = formVersionRepository.findByStatus(FormVersionStatus.DRAFT).size();
+        long pendingFieldCodes = fieldMasterRepository != null
+                ? fieldMasterRepository.findAll().stream().filter(f -> Boolean.FALSE.equals(f.getIsActive())).count()
+                : 0L;
+        long pendingApprovals = pendingForms + pendingFormVersions + pendingFieldCodes;
+        double rawRate = totalStudents > 0 ? Math.round((completedForms * 100.0 / totalStudents) * 10.0) / 10.0 : 0.0;
+        double completionRate = Math.min(100.0, rawRate);
 
         List<ClassEntity> allClasses = classRepository.findAll();
         List<Department> allDepts = departmentRepository.findAll();
 
-        // 1. Tối ưu: Lấy danh sách cán bộ văn phòng và chức vụ một lần duy nhất (In-Memory Lookup)
-        List<User> officeHolders = userRepository.findByRoleIn(List.of(Role.CLASS_LEADER, Role.DEAN));
+        // 1. Tối ưu: Lấy danh sách cán bộ đang hoạt động một lần duy nhất (In-Memory Lookup)
+        List<User> officeHolders = userRepository.findByRoleIn(List.of(Role.CLASS_LEADER, Role.DEAN)).stream()
+                .filter(u -> (u.getStatus() == null || u.getStatus() != 0) && !Boolean.FALSE.equals(u.getIsActive()))
+                .toList();
         Set<Long> classesWithDeputy = new HashSet<>();
         Set<Long> classesWithLeader = new HashSet<>();
         Set<Long> deptsWithDean = new HashSet<>();

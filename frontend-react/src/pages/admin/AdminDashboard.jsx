@@ -81,16 +81,23 @@ export default function AdminDashboard() {
                 Hệ thống danh bạ đầy đủ, không có cảnh báo nào.
               </div>
             ) : (
-              warnings.slice(0, 5).map((text) => (
-                <button
-                  key={text}
-                  onClick={() => navigate("/admin/directory")}
-                  className="flex w-full items-center gap-2 rounded-lg border border-brand-line bg-brand-soft p-3 text-left text-sm hover:border-brand transition-colors"
-                >
-                  <AlertTriangle className="size-4 shrink-0 text-brand" />
-                  {text}
-                </button>
-              ))
+              warnings.slice(0, 5).map((text) => {
+                const targetTab = String(text).startsWith("Lớp ")
+                  ? "/admin/directory/classes"
+                  : String(text).startsWith("Khoa ")
+                  ? "/admin/directory/departments"
+                  : "/admin/directory/users"
+                return (
+                  <button
+                    key={text}
+                    onClick={() => navigate(targetTab)}
+                    className="flex w-full items-center gap-2 rounded-lg border border-brand-line bg-brand-soft p-3 text-left text-sm hover:border-brand transition-colors"
+                  >
+                    <AlertTriangle className="size-4 shrink-0 text-brand" />
+                    {text}
+                  </button>
+                )
+              })
             )}
           </div>
         </Card>
