@@ -146,6 +146,8 @@ class ReportServiceImplTest {
         d2.setId(2L);
         d2.setProofUrl("noext");
 
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(scoreFormRepository.findById(100L)).thenReturn(Optional.of(form));
         when(scoreFormDetailRepository.findByScoreFormId(100L)).thenReturn(List.of(d1, d2));
         when(storageService.getFileBytes("proofs", "folder/proof.png")).thenReturn("png".getBytes());
         when(storageService.getFileBytes("proofs", "noext")).thenThrow(new RuntimeException("missing"));
@@ -154,7 +156,6 @@ class ReportServiceImplTest {
         assertNotNull(zip);
 
         form.setStatus(ScoreFormStatus.DRAFT);
-        when(scoreFormRepository.findById(100L)).thenReturn(Optional.of(form));
         assertThrows(RuntimeException.class, () -> service.getSignedPdfUrl(100L));
 
         form.setStatus(ScoreFormStatus.DEAN_APPROVED);

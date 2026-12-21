@@ -390,7 +390,7 @@ public class UserServiceImpl implements UserService {
                         invalidRows++;
                         continue;
                     }
-                    if (repository.findByEmail(email).isPresent()) {
+                    if (repository.findByEmailIgnoreCase(email).isPresent()) {
                         errors.add("Dòng " + (i + 1) + ": Email '" + email + "' đã tồn tại trong hệ thống");
                         invalidRows++;
                         continue;
@@ -414,7 +414,7 @@ public class UserServiceImpl implements UserService {
                     User u = new User();
                     u.setUserCode(userCode.isEmpty() ? null : userCode);
                     u.setFullName(fullName);
-                    u.setEmail(email);
+                    u.setEmail(email.trim().toLowerCase());
                     u.setDob(dob);
 
                     try {

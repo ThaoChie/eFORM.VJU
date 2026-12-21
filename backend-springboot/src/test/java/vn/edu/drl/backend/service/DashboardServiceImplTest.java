@@ -60,7 +60,7 @@ class DashboardServiceImplTest {
         leader.setRole(Role.CLASS_LEADER);
         leader.setClassEntity(c);
 
-        when(userRepository.countByRoleIn(anyList())).thenReturn(20L);
+        when(userRepository.countByRoleInAndStatus(anyList(), eq(1))).thenReturn(20L);
         when(scoreFormRepository.countByStatus(ScoreFormStatus.DEAN_APPROVED)).thenReturn(10L);
         when(scoreFormRepository.countByStatusIn(anyList())).thenReturn(5L);
         when(classRepository.findAll()).thenReturn(List.of(c));

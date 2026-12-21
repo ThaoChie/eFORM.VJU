@@ -87,6 +87,7 @@ class ClassServiceImplTest {
         ClassRequest req = new ClassRequest();
         req.setClassCode("IT02");
         req.setClassName("IT 02");
+        req.setAcademicCohort("K2026");
         req.setMajorId(2L);
         req.setLeaderIds(List.of(6L));
         req.setDeputyIds(List.of());
@@ -232,6 +233,7 @@ class ClassServiceImplTest {
         ClassRequest deptReq = new ClassRequest();
         deptReq.setClassCode("IT51");
         deptReq.setClassName("IT 51");
+        deptReq.setAcademicCohort("K2026");
         deptReq.setDeptId(1L);
         when(deptRepo.findById(1L)).thenReturn(Optional.of(new Department()));
         assertEquals("IT51", service.create(deptReq).getClassCode());

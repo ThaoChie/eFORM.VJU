@@ -76,10 +76,15 @@ class WorkflowBatchHelperServiceImplTest {
 
     @Test
     void processSingleForm_Success_SignsAndUploads() throws Exception {
+        Department dept = new Department();
+        dept.setId(1L);
+        dept.setDeptName("CNTT");
+
         User dean = new User();
         dean.setId(1L);
         dean.setFullName("Dean C");
         dean.setRole(Role.DEAN);
+        dean.setDepartment(dept);
         when(userRepository.findById(1L)).thenReturn(Optional.of(dean));
 
         ClassEntity cls = new ClassEntity();
@@ -88,6 +93,7 @@ class WorkflowBatchHelperServiceImplTest {
         student.setId(5L);
         student.setFullName("Student A");
         student.setUserCode("SV01");
+        student.setDepartment(dept);
         student.setClassEntity(cls);
 
         ScoreForm form = new ScoreForm();
@@ -99,7 +105,7 @@ class WorkflowBatchHelperServiceImplTest {
 
         ScoreFormDetail d1 = new ScoreFormDetail();
         d1.setClassScore(new BigDecimal("85"));
-        when(scoreFormDetailRepository.findByScoreFormId(100L)).thenReturn(List.of(d1));
+        when(scoreFormDetailRepository.findByScoreFormIdWithCriteria(100L)).thenReturn(List.of(d1));
 
         String b64 = "data:image/png;base64," + Base64.getEncoder().encodeToString("png".getBytes());
         SignatureLog sLog1 = new SignatureLog();
@@ -111,9 +117,10 @@ class WorkflowBatchHelperServiceImplTest {
         when(signatureLogRepository.findByScoreFormId(100L)).thenReturn(List.of(sLog1, sLog2));
 
         byte[] pdf = "%PDF-1.4".getBytes();
-        when(renderClient.renderPdf(anyMap())).thenReturn(pdf);
+        when(renderClient.renderPdfStrict(anyMap())).thenReturn(pdf);
         when(signatureEngine.insertSignatureByMarker(any(), any(), anyString(), any(), anyFloat(), anyFloat())).thenReturn(pdf);
         when(padesSignatureEngine.signPdf(any(), anyString(), anyString(), anyString())).thenReturn(pdf);
+        when(lockEngine.lockPdf(any())).thenReturn(pdf);
         when(hashEngine.hashPdf(pdf)).thenReturn("sha256hash");
         when(storageService.uploadBytes(pdf, "signed-pdfs", "application/pdf")).thenReturn("signed-key.pdf");
 

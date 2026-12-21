@@ -11,6 +11,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import vn.edu.drl.backend.dao.FieldMasterRepository;
 import vn.edu.drl.backend.dao.FormVersionRepository;
+import vn.edu.drl.backend.dao.ProfileCorrectionRequestRepository;
 import vn.edu.drl.backend.dao.ScoreFormRepository;
 import vn.edu.drl.backend.dao.UserRepository;
 import vn.edu.drl.backend.dto.request.RejectRequest;
@@ -23,6 +24,7 @@ import vn.edu.drl.backend.model.ScoreForm;
 import vn.edu.drl.backend.model.User;
 import vn.edu.drl.backend.service.impl.AdminApprovalServiceImpl;
 import vn.edu.drl.backend.service.interfaces.FormVersionService;
+import vn.edu.drl.backend.service.interfaces.NotificationService;
 import vn.edu.drl.backend.service.interfaces.WorkflowService;
 
 import java.time.Instant;
@@ -49,6 +51,10 @@ class AdminApprovalServiceImplTest {
     private WorkflowService workflowService;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private ProfileCorrectionRequestRepository profileCorrectionRepository;
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private AdminApprovalServiceImpl service;
@@ -131,6 +137,8 @@ class AdminApprovalServiceImplTest {
 
         ScoreForm sf = new ScoreForm();
         sf.setId(30L);
+        sf.setStatus(ScoreFormStatus.SUBMITTED);
+        sf.setIsLocked(false);
         when(scoreFormRepository.findById(30L)).thenReturn(Optional.of(sf));
         service.approve("SCORE_FORM", 30L, "ok");
         assertEquals(ScoreFormStatus.DEAN_APPROVED, sf.getStatus());

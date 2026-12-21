@@ -272,6 +272,7 @@ class WorkflowServiceImplTest {
         when(scoreFormRepository.findByStudentDepartmentIdWithStudentAndClass(1L)).thenReturn(List.of(form));
         assertEquals(1, service.getBatchForms(30L, "all", "PENDING").size());
 
+        when(classRepository.findById(2L)).thenReturn(Optional.of(cls));
         when(scoreFormRepository.findByStudentClassEntityIdWithStudentAndClass(2L)).thenReturn(List.of(form));
         assertEquals(1, service.getBatchForms(30L, "2", "ALL").size());
 
