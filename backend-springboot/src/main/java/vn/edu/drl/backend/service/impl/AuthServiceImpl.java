@@ -45,7 +45,8 @@ public class AuthServiceImpl implements AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        String normalizedEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+        User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
                 .orElseThrow(() -> new RuntimeException("UNAUTHORIZED"));
         
         boolean isUserDisabled = (user.getStatus() != null && user.getStatus() == 0)
@@ -229,7 +230,7 @@ public class AuthServiceImpl implements AuthService {
             throw new vn.edu.drl.backend.exception.BusinessException("Email không được để trống");
         }
         String normalizedEmail = email.trim().toLowerCase();
-        java.util.Optional<User> userOpt = userRepository.findByEmail(normalizedEmail);
+        java.util.Optional<User> userOpt = userRepository.findByEmailIgnoreCase(normalizedEmail);
         if (userOpt.isEmpty()) {
             // Bảo mật: không báo lỗi người dùng không tồn tại để tránh enumeration attack
             return;
@@ -261,7 +262,7 @@ public class AuthServiceImpl implements AuthService {
         if (email == null || email.trim().isEmpty() || otp == null || otp.trim().isEmpty()) {
             throw new vn.edu.drl.backend.exception.BusinessException("Vui lòng nhập đầy đủ email và mã OTP 6 chữ số");
         }
-        User user = userRepository.findByEmail(email.trim().toLowerCase()).orElse(null);
+        User user = userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).orElse(null);
         vn.edu.drl.backend.model.PasswordResetToken resetToken = user != null
                 ? passwordResetTokenRepository.findByUserIdAndOtpAndIsUsedFalse(user.getId(), otp.trim()).orElse(null)
                 : null;
@@ -295,7 +296,7 @@ public class AuthServiceImpl implements AuthService {
 
         // 2. Thử tìm bằng email + OTP
         if (resetToken == null && request.getEmail() != null && request.getOtp() != null) {
-            User user = userRepository.findByEmail(request.getEmail().trim().toLowerCase()).orElse(null);
+            User user = userRepository.findByEmailIgnoreCase(request.getEmail().trim().toLowerCase()).orElse(null);
             if (user != null) {
                 resetToken = passwordResetTokenRepository.findByUserIdAndOtpAndIsUsedFalse(user.getId(), request.getOtp().trim()).orElse(null);
             }

@@ -103,7 +103,7 @@ class UserServiceImplTest {
         req.setMajorId(2L);
 
         when(repository.findByUserCode("SV002")).thenReturn(Optional.empty());
-        when(repository.findByEmail("sv002@vju.ac.vn")).thenReturn(Optional.empty());
+        when(repository.findByEmailIgnoreCase("sv002@vju.ac.vn")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("hashed");
         when(majorRepo.findById(2L)).thenReturn(Optional.of(major));
         when(classRepo.findById(3L)).thenReturn(Optional.of(cls));
@@ -122,7 +122,7 @@ class UserServiceImplTest {
         req.setEmail("sv001@vju.ac.vn");
         when(repository.findById(10L)).thenReturn(Optional.of(user));
         when(repository.findByUserCode("SV001")).thenReturn(Optional.of(user));
-        when(repository.findByEmail("sv001@vju.ac.vn")).thenReturn(Optional.of(user));
+        when(repository.findByEmailIgnoreCase("sv001@vju.ac.vn")).thenReturn(Optional.of(user));
         UserResponse updated = service.update(10L, req);
         assertEquals("SV001", updated.getUserCode());
 
@@ -139,7 +139,7 @@ class UserServiceImplTest {
         assertThrows(BusinessException.class, () -> service.create(req));
         when(repository.findByUserCode("NEW99")).thenReturn(Optional.empty());
         req.setUserCode("NEW99");
-        when(repository.findByEmail("sv001@vju.ac.vn")).thenReturn(Optional.of(user));
+        when(repository.findByEmailIgnoreCase("sv001@vju.ac.vn")).thenReturn(Optional.of(user));
         assertThrows(BusinessException.class, () -> service.create(req));
 
         // Create DEAN with deptId only and null role fallback
@@ -150,7 +150,7 @@ class UserServiceImplTest {
         deptReq.setRole("DEAN");
         deptReq.setDeptId(1L);
         when(repository.findByUserCode("DEAN_DEPT")).thenReturn(Optional.empty());
-        when(repository.findByEmail("deandept@vju.ac.vn")).thenReturn(Optional.empty());
+        when(repository.findByEmailIgnoreCase("deandept@vju.ac.vn")).thenReturn(Optional.empty());
         when(deptRepo.findById(1L)).thenReturn(Optional.of(dept));
         assertEquals(Role.DEAN, service.create(deptReq).getRole());
 
@@ -221,7 +221,7 @@ class UserServiceImplTest {
             excelBytes = out.toByteArray();
         }
 
-        when(repository.findByEmail(anyString())).thenReturn(Optional.empty());
+        when(repository.findByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
         when(repository.findByUserCode(anyString())).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("hashed");
         when(majorRepo.findByMajorCode("BCSE")).thenReturn(Optional.of(major));
@@ -281,7 +281,7 @@ class UserServiceImplTest {
             wb4.write(out4);
             legBytes = out4.toByteArray();
         }
-        when(repository.findByEmail("existing@vju.ac.vn")).thenReturn(Optional.of(user));
+        when(repository.findByEmailIgnoreCase("existing@vju.ac.vn")).thenReturn(Optional.of(user));
         when(repository.findByUserCode("EXISTING_CODE")).thenReturn(Optional.of(user));
         Map<String, Object> legRes = service.importFromExcel(new MockMultipartFile("file", "leg.xlsx", "application/octet-stream", legBytes), true);
         assertTrue((Integer) legRes.get("invalidRows") >= 2);

@@ -10,6 +10,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countByDepartmentId(Long departmentId);
     Optional<User> findFirstByDepartmentIdAndRole(Long departmentId, Role role);
     Optional<User> findByEmail(String email);
+    Optional<User> findByEmailIgnoreCase(String email);
     Optional<User> findByUserCode(String userCode);
     List<User> findByClassEntityIdAndRole(Long classId, Role role);
     List<User> findByDepartmentIdAndRole(Long departmentId, Role role);

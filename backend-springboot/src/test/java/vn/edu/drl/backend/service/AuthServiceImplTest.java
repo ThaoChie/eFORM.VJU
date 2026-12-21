@@ -66,7 +66,7 @@ class AuthServiceImplTest {
         req.setEmail("sv@vju.ac.vn");
         req.setPassword("Pass1234");
 
-        when(userRepository.findByEmail("sv@vju.ac.vn")).thenReturn(Optional.of(activeUser));
+        when(userRepository.findByEmailIgnoreCase("sv@vju.ac.vn")).thenReturn(Optional.of(activeUser));
         when(passwordEncoder.matches("Pass1234", "hashed")).thenReturn(true);
         when(jwtUtil.generateToken(1L, "STUDENT", null, null)).thenReturn("jwt-token");
 
@@ -123,7 +123,7 @@ class AuthServiceImplTest {
 
     @Test
     void forgotVerifyAndResetPassword() {
-        when(userRepository.findByEmail("sv@vju.ac.vn")).thenReturn(Optional.of(activeUser));
+        when(userRepository.findByEmailIgnoreCase("sv@vju.ac.vn")).thenReturn(Optional.of(activeUser));
         service.forgotPassword("sv@vju.ac.vn");
         verify(passwordResetTokenRepository).save(any(PasswordResetToken.class));
         verify(emailService).sendPasswordResetEmail(eq(activeUser), anyString(), anyString());

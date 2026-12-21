@@ -87,11 +87,12 @@ public class UserServiceImpl implements UserService {
         if (req.getUserCode() != null && !req.getUserCode().trim().isEmpty() && repository.findByUserCode(req.getUserCode().trim()).isPresent()) {
             throw new vn.edu.drl.backend.exception.BusinessException("Mã người dùng '" + req.getUserCode().trim() + "' đã tồn tại trong hệ thống. Vui lòng nhập mã khác.");
         }
-        if (req.getEmail() != null && !req.getEmail().trim().isEmpty() && repository.findByEmail(req.getEmail().trim()).isPresent()) {
-            throw new vn.edu.drl.backend.exception.BusinessException("Email '" + req.getEmail().trim() + "' đã tồn tại trong hệ thống. Vui lòng nhập email khác.");
+        String normalizedEmail = req.getEmail() != null ? req.getEmail().trim().toLowerCase() : null;
+        if (normalizedEmail != null && !normalizedEmail.isEmpty() && repository.findByEmailIgnoreCase(normalizedEmail).isPresent()) {
+            throw new vn.edu.drl.backend.exception.BusinessException("Email '" + normalizedEmail + "' đã tồn tại trong hệ thống. Vui lòng nhập email khác.");
         }
         User u = new User();
-        u.setEmail(req.getEmail() != null ? req.getEmail().trim() : null);
+        u.setEmail(normalizedEmail);
         u.setFullName(req.getFullName() != null ? req.getFullName().trim() : null);
         u.setUserCode(req.getUserCode() != null ? req.getUserCode().trim() : null);
         try {
@@ -156,15 +157,16 @@ public class UserServiceImpl implements UserService {
             });
             u.setUserCode(req.getUserCode().trim());
         }
-        if (req.getEmail() != null && !req.getEmail().trim().isEmpty()) {
-            repository.findByEmail(req.getEmail().trim()).ifPresent(existing -> {
+        String normalizedEmail = req.getEmail() != null ? req.getEmail().trim().toLowerCase() : null;
+        if (normalizedEmail != null && !normalizedEmail.isEmpty()) {
+            repository.findByEmailIgnoreCase(normalizedEmail).ifPresent(existing -> {
                 if (!existing.getId().equals(id)) {
-                    throw new vn.edu.drl.backend.exception.BusinessException("Email '" + req.getEmail().trim() + "' đã tồn tại trong hệ thống.");
+                    throw new vn.edu.drl.backend.exception.BusinessException("Email '" + normalizedEmail + "' đã tồn tại trong hệ thống.");
                 }
             });
         }
         u.setFullName(req.getFullName() != null ? req.getFullName().trim() : u.getFullName());
-        u.setEmail(req.getEmail() != null ? req.getEmail().trim() : u.getEmail());
+        u.setEmail(normalizedEmail != null && !normalizedEmail.isEmpty() ? normalizedEmail : u.getEmail());
         if (req.getRole() != null) {
             try {
                 u.setRole(Role.valueOf(req.getRole()));
