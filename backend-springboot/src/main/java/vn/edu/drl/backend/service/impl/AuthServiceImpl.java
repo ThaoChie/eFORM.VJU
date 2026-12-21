@@ -49,14 +49,14 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
                 .orElseThrow(() -> new RuntimeException("UNAUTHORIZED"));
         
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            throw new RuntimeException("UNAUTHORIZED");
+        }
+
         boolean isUserDisabled = (user.getStatus() != null && user.getStatus() == 0)
                 || Boolean.FALSE.equals(user.getIsActive());
         if (isUserDisabled) {
             throw new RuntimeException("ACCOUNT_DISABLED: Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
-        }
-
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new RuntimeException("UNAUTHORIZED");
         }
 
         Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
@@ -237,8 +237,11 @@ public class AuthServiceImpl implements AuthService {
         }
 
         User user = userOpt.get();
-        if (user.getStatus() != null && user.getStatus() == 0) {
-            throw new vn.edu.drl.backend.exception.BusinessException("Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
+        boolean isDisabled = (user.getStatus() != null && user.getStatus() == 0)
+                || Boolean.FALSE.equals(user.getIsActive());
+        if (isDisabled) {
+            // Bảo mật (NFR-SEC-02): không tiết lộ trạng thái tài khoản qua forgot-password
+            return;
         }
 
         String token = java.util.UUID.randomUUID().toString().replace("-", "");
