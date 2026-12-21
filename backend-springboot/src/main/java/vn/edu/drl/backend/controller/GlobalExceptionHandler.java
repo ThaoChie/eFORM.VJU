@@ -96,15 +96,28 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error("FILE_TOO_LARGE", "Dung lượng tệp vượt quá giới hạn tối đa cho phép (30MB). Vui lòng chọn tệp nhỏ hơn."), HttpStatus.PAYLOAD_TOO_LARGE);
     }
 
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResourceFound(org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        return new ResponseEntity<>(ApiResponse.error("NOT_FOUND", "ERR-007: Không tìm thấy đường dẫn API yêu cầu."), HttpStatus.NOT_FOUND);
+    }
+
+    @ExceptionHandler(org.springframework.web.servlet.NoHandlerFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoHandlerFound(org.springframework.web.servlet.NoHandlerFoundException ex) {
+        return new ResponseEntity<>(ApiResponse.error("NOT_FOUND", "ERR-007: Không tìm thấy đường dẫn API yêu cầu."), HttpStatus.NOT_FOUND);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        return new ResponseEntity<>(ApiResponse.error("METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ cho đường dẫn này."), HttpStatus.METHOD_NOT_ALLOWED);
+    }
+
+    @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingParam(org.springframework.web.bind.MissingServletRequestParameterException ex) {
+        return new ResponseEntity<>(ApiResponse.error("VALIDATION_ERROR", "Thiếu tham số bắt buộc: " + ex.getParameterName()), HttpStatus.BAD_REQUEST);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex) {
-        String message = ex.getMessage();
-        if (message != null && message.contains("409")) {
-            return new ResponseEntity<>(ApiResponse.error("FORM_LOCKED", message), HttpStatus.CONFLICT);
-        }
-        if (message != null && message.contains("422")) {
-            return new ResponseEntity<>(ApiResponse.error("INVALID_TRANSITION", message), HttpStatus.UNPROCESSABLE_ENTITY);
-        }
-        return new ResponseEntity<>(ApiResponse.error("INTERNAL_ERROR", "Lỗi máy chủ nội bộ" + (message != null && !message.isEmpty() ? ": " + message : "")), HttpStatus.INTERNAL_SERVER_ERROR);
+        return new ResponseEntity<>(ApiResponse.error("INTERNAL_ERROR", "ERR-004: Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau."), HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }
