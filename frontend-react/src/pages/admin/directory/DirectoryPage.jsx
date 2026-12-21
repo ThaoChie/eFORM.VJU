@@ -827,7 +827,9 @@ export default function DirectoryPage() {
                   const code = form.officeCode || form.code;
                   const name = form.officeName || form.name;
                   if (!name?.trim()) return toast.error("Vui lòng nhập tên phòng ban");
+                  if (name.trim().length > 150) return toast.error("Tên phòng ban không được vượt quá 150 ký tự");
                   if (form.mode === 'create' && !code?.trim()) return toast.error("Vui lòng nhập mã phòng ban");
+                  if (form.mode === 'create' && code.trim().length > 50) return toast.error("Mã phòng ban không được vượt quá 50 ký tự");
 
                   const payload = {
                     officeCode: code?.trim(),
@@ -855,6 +857,7 @@ export default function DirectoryPage() {
             <Input 
               label={form.mode === 'edit' ? "Mã phòng ban" : "Mã phòng ban *"} 
               placeholder="Nhập mã phòng ban" 
+              maxLength={50}
               value={form.officeCode || form.code || ""} 
               onChange={e => setForm({...form, officeCode: e.target.value})} 
               disabled={form.mode === 'edit'} 
@@ -862,6 +865,7 @@ export default function DirectoryPage() {
             <Input 
               label="Tên phòng ban *" 
               placeholder="Nhập tên phòng ban" 
+              maxLength={150}
               value={form.officeName || form.name || ""} 
               onChange={e => setForm({...form, officeName: e.target.value})} 
             />
@@ -891,7 +895,9 @@ export default function DirectoryPage() {
                   const code = form.deptCode || form.code;
                   const name = form.deptName || form.name;
                   if (!name?.trim()) return toast.error("Vui lòng nhập tên khoa");
+                  if (name.trim().length > 150) return toast.error("Tên khoa không được vượt quá 150 ký tự");
                   if (form.mode === 'create' && !code?.trim()) return toast.error("Vui lòng nhập mã khoa");
+                  if (form.mode === 'create' && code.trim().length > 50) return toast.error("Mã khoa không được vượt quá 50 ký tự");
 
                   const payload = {
                     deptCode: code?.trim(),
@@ -920,6 +926,7 @@ export default function DirectoryPage() {
             <Input 
               label={form.mode === 'edit' ? "Mã khoa" : "Mã khoa *"} 
               placeholder="Nhập mã khoa" 
+              maxLength={50}
               value={form.deptCode || form.code || ""} 
               onChange={e => setForm({...form, deptCode: e.target.value})} 
               disabled={form.mode === 'edit'} 
@@ -927,6 +934,7 @@ export default function DirectoryPage() {
             <Input 
               label="Tên khoa *" 
               placeholder="Nhập tên khoa" 
+              maxLength={150}
               value={form.deptName || form.name || ""} 
               onChange={e => setForm({...form, deptName: e.target.value})} 
             />

@@ -42,6 +42,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException ex) {
         String msg = "Dữ liệu bị trùng lặp hoặc vi phạm ràng buộc cơ sở dữ liệu";
         String detail = ex.getMessage() != null ? ex.getMessage() : "";
+        String lower = detail.toLowerCase();
+        if (lower.contains("value too long") || lower.contains("data truncation") || lower.contains("character varying")) {
+            return new ResponseEntity<>(ApiResponse.error("VALIDATION_ERROR", "Độ dài dữ liệu vượt quá giới hạn cho phép."), HttpStatus.BAD_REQUEST);
+        }
         if (detail.contains("users_user_code_key") || detail.contains("user_code")) {
             msg = "Mã người dùng đã tồn tại trong hệ thống. Vui lòng chọn mã khác.";
         } else if (detail.contains("users_email_key") || detail.contains("email")) {
