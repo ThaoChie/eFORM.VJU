@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [forgotModalOpen, setForgotModalOpen] = useState(false)
   const [searchParams] = useSearchParams()
   const resetToken = searchParams.get("resetToken") || ""
+  const expired = searchParams.get("expired") === "1"
 
   const navigate = useNavigate()
   const { login, loading } = useAuthStore()
@@ -24,6 +25,12 @@ export default function LoginPage() {
       setForgotModalOpen(true)
     }
   }, [resetToken])
+
+  useEffect(() => {
+    if (expired) {
+      setError("ERR-005: Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")
+    }
+  }, [expired])
   
   const handleSubmit = async (event) => {
     event.preventDefault()
