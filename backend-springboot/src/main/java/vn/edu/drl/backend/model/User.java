@@ -82,6 +82,9 @@ public class User {
     @Column(name = "must_change_password")
     private Boolean mustChangePassword = false;
 
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
     @Column(name = "email_reminders_enabled")
     private Boolean emailRemindersEnabled = true;
 

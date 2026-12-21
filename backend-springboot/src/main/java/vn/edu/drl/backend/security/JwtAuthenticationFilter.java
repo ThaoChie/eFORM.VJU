@@ -4,23 +4,34 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import vn.edu.drl.backend.dao.UserRepository;
+import vn.edu.drl.backend.model.User;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Optional;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
 
+    @Autowired(required = false)
+    private UserRepository userRepository;
+
     public JwtAuthenticationFilter(JwtUtil jwtUtil) {
         this.jwtUtil = jwtUtil;
+    }
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -38,6 +49,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Long userId = Long.valueOf(claims.getSubject());
             String role = claims.get("role", String.class);
 
+            if (userRepository != null) {
+                Optional<User> userOpt = userRepository.findById(userId);
+                if (userOpt.isPresent()) {
+                    User user = userOpt.get();
+                    if (user.getPasswordChangedAt() != null) {
+                        Object iatMsObj = claims.get("iatMs");
+                        long issuedAtMs = (iatMsObj instanceof Number)
+                                ? ((Number) iatMsObj).longValue()
+                                : (claims.getIssuedAt() != null ? claims.getIssuedAt().getTime() : 0L);
+                        if (issuedAtMs < user.getPasswordChangedAt().toEpochMilli()) {
+                            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "ERR-005",
+                                    "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+                            return;
+                        }
+                    }
+                }
+            }
+
             java.util.List<SimpleGrantedAuthority> authorities = role != null
                     ? java.util.List.of(
                         new SimpleGrantedAuthority(role),
@@ -53,5 +82,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // Invalid token
         }
         filterChain.doFilter(request, response);
+    }
+
+    private void writeJsonError(HttpServletResponse response, int status, String code, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"success\":false,\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
     }
 }

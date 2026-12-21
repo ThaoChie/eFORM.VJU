@@ -114,6 +114,7 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setIsFirstLogin(false);
         user.setMustChangePassword(false);
+        user.setPasswordChangedAt(java.time.Instant.now());
         userRepository.saveAndFlush(user);
         try {
             emailService.sendPasswordChangedEmail(user);
@@ -312,6 +313,7 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword().trim()));
         user.setMustChangePassword(false);
         user.setIsFirstLogin(false);
+        user.setPasswordChangedAt(java.time.Instant.now());
         userRepository.save(user);
 
         resetToken.setIsUsed(true);

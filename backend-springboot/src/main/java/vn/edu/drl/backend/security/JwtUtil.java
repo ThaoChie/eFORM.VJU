@@ -24,16 +24,18 @@ public class JwtUtil {
     }
 
     public String generateToken(Long userId, String role, Long deptId, Long classId) {
+        long now = System.currentTimeMillis();
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role);
         claims.put("deptId", deptId);
         claims.put("classId", classId);
+        claims.put("iatMs", now);
 
         return Jwts.builder()
                 .claims(claims)
                 .subject(String.valueOf(userId))
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + expiration))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + expiration))
                 .signWith(getSigningKey())
                 .compact();
     }
