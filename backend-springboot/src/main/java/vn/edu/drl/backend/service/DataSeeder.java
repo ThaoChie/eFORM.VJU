@@ -16,6 +16,14 @@ import java.time.LocalDate;
 @Profile("!prod")
 public class DataSeeder implements CommandLineRunner {
 
+    private static final String DEMO_ACCOUNT_PASSWORD = "123456ABc@";
+    private static final java.util.Set<String> DEMO_ACCOUNT_EMAILS = java.util.Set.of(
+            "admin@drl.edu.vn",
+            "dean@drl.edu.vn",
+            "leader@drl.edu.vn",
+            "student@drl.edu.vn"
+    );
+
     private final DepartmentRepository departmentRepository;
     private final ClassRepository classRepository;
     private final UserRepository userRepository;
@@ -70,10 +78,7 @@ public class DataSeeder implements CommandLineRunner {
                 semesterRepository.save(sem);
             }
 
-            String initialPwd = (configuredDefaultPassword != null && !configuredDefaultPassword.isBlank())
-                    ? configuredDefaultPassword
-                    : java.util.UUID.randomUUID().toString();
-            String defaultPassword = passwordEncoder.encode(initialPwd);
+            String defaultPassword = passwordEncoder.encode(DEMO_ACCOUNT_PASSWORD);
 
             User admin = new User();
             admin.setEmail("admin@drl.edu.vn");
@@ -203,7 +208,12 @@ public class DataSeeder implements CommandLineRunner {
                         changed = true;
                     }
                 }
-                if (u.getPasswordHash() != null && configuredDefaultPassword != null && !configuredDefaultPassword.isBlank()
+                boolean isDemoAccount = u.getEmail() != null
+                        && DEMO_ACCOUNT_EMAILS.contains(u.getEmail().trim().toLowerCase());
+                if (isDemoAccount && (u.getPasswordHash() == null || !passwordEncoder.matches(DEMO_ACCOUNT_PASSWORD, u.getPasswordHash()))) {
+                    u.setPasswordHash(passwordEncoder.encode(DEMO_ACCOUNT_PASSWORD));
+                    changed = true;
+                } else if (!isDemoAccount && u.getPasswordHash() != null && configuredDefaultPassword != null && !configuredDefaultPassword.isBlank()
                         && passwordEncoder.matches(configuredDefaultPassword, u.getPasswordHash())) {
                     if (!Boolean.TRUE.equals(u.getIsFirstLogin()) || !Boolean.TRUE.equals(u.getMustChangePassword())) {
                         u.setIsFirstLogin(true);

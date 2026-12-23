@@ -103,4 +103,34 @@ class DataSeederTest {
         verify(classRepository).save(cls);
         verify(signatureLogRepository).delete(prematureLog);
     }
+
+    @Test
+    void run_WhenDemoAccountsExist_EnforcesHardcodedDemoPassword() throws Exception {
+        Department dept = new Department();
+        dept.setId(1L);
+        ClassEntity cls = new ClassEntity();
+        cls.setId(3L);
+        cls.setAcademicCohort("2023 - 2027");
+        cls.setDepartment(dept);
+
+        User admin = new User(); admin.setId(1L); admin.setEmail("admin@drl.edu.vn"); admin.setRole(vn.edu.drl.backend.enu.Role.ADMIN); admin.setUserCode("ADMIN01"); admin.setDepartment(dept); admin.setPasswordHash("old-hash");
+        User dean = new User(); dean.setId(2L); dean.setEmail("dean@drl.edu.vn"); dean.setRole(vn.edu.drl.backend.enu.Role.DEAN); dean.setUserCode("TK_CNTT"); dean.setDepartment(dept); dean.setPasswordHash("old-hash");
+        User leader = new User(); leader.setId(3L); leader.setEmail("leader@drl.edu.vn"); leader.setRole(vn.edu.drl.backend.enu.Role.CLASS_LEADER); leader.setUserCode("LT2026001"); leader.setClassEntity(cls); leader.setDob(java.time.LocalDate.of(2004, 9, 15)); leader.setPasswordHash("old-hash");
+        User student = new User(); student.setId(4L); student.setEmail("student@drl.edu.vn"); student.setRole(vn.edu.drl.backend.enu.Role.STUDENT); student.setUserCode("SV2026001"); student.setClassEntity(cls); student.setDob(java.time.LocalDate.of(2004, 9, 15)); student.setPasswordHash("old-hash");
+
+        when(departmentRepository.count()).thenReturn(1L);
+        when(departmentRepository.findAll()).thenReturn(java.util.List.of(dept));
+        when(classRepository.findAll()).thenReturn(java.util.List.of(cls));
+        when(userRepository.findAll()).thenReturn(java.util.List.of(admin, dean, leader, student));
+        when(passwordEncoder.matches("123456ABc@", "old-hash")).thenReturn(false);
+        when(passwordEncoder.encode("123456ABc@")).thenReturn("demo-hashed");
+
+        dataSeeder.run();
+
+        assertEquals("demo-hashed", admin.getPasswordHash());
+        assertEquals("demo-hashed", dean.getPasswordHash());
+        assertEquals("demo-hashed", leader.getPasswordHash());
+        assertEquals("demo-hashed", student.getPasswordHash());
+        verify(userRepository, times(4)).save(any(User.class));
+    }
 }
