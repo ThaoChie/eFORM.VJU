@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Columns2,
   ExternalLink,
   Eye,
   FileCheck,
@@ -106,6 +107,7 @@ export default function ComposePage() {
   const [validationErrors, setValidationErrors] = useState([])
   const [previewProof, setPreviewProof] = useState(null) // { url, name, type }
   const [activeTab, setActiveTab] = useState("FORM") // "FORM" | "PREVIEW"
+  const [layoutMode, setLayoutMode] = useState("SPLIT") // "SPLIT" | "FORM" | "PREVIEW"
 
   // Ngăn kéo Quản lý minh chứng trượt ra từ bên phải & trạng thái tiến trình upload
   const [evidenceDrawerOpen, setEvidenceDrawerOpen] = useState(false)
@@ -1280,12 +1282,73 @@ export default function ComposePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-16">
-        <div className={`lg:col-span-7 ${activeTab === "FORM" ? "block" : "hidden lg:block"}`}>
+      {/* Thanh chuyển bố cục thoáng mắt trên màn hình lớn (mở rộng chấm điểm / song song / mở rộng PDF) */}
+      <div className="hidden lg:flex items-center justify-between gap-3 mb-3 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+        <span className="text-xs font-medium text-slate-500">
+          Chế độ hiển thị không gian làm việc
+        </span>
+        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+          <button
+            type="button"
+            onClick={() => setLayoutMode("FORM")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              layoutMode === "FORM"
+                ? "bg-white text-brand shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <PenTool className="size-3.5" />
+            <span>Mở rộng chấm điểm</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode("SPLIT")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              layoutMode === "SPLIT"
+                ? "bg-white text-brand shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Columns2 className="size-3.5" />
+            <span>Song song (50/50)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode("PREVIEW")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              layoutMode === "PREVIEW"
+                ? "bg-white text-brand shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <FileText className="size-3.5" />
+            <span>Mở rộng xem trước PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-16 items-start">
+        <div
+          className={`${
+            layoutMode === "FORM"
+              ? "lg:col-span-12"
+              : layoutMode === "PREVIEW"
+              ? "lg:hidden"
+              : "lg:col-span-6"
+          } ${activeTab === "FORM" ? "block" : "hidden lg:block"} min-w-0`}
+        >
           {leftPane}
         </div>
-        <div className={`lg:col-span-5 ${activeTab === "PREVIEW" ? "block" : "hidden lg:block"}`}>
-          <div className="lg:sticky lg:top-20">
+        <div
+          className={`${
+            layoutMode === "PREVIEW"
+              ? "lg:col-span-12"
+              : layoutMode === "FORM"
+              ? "lg:hidden"
+              : "lg:col-span-6"
+          } ${activeTab === "PREVIEW" ? "block" : "hidden lg:block"} min-w-0`}
+        >
+          <div className={layoutMode === "PREVIEW" ? "" : "lg:sticky lg:top-[132px]"}>
             <PdfViewer
               user={{
                 id: user?.id,
@@ -1314,6 +1377,8 @@ export default function ComposePage() {
               previewLoading={previewLoading}
               previewError={previewError}
               onRetryPreview={() => setPreviewTrigger((n) => n + 1)}
+              isExpanded={layoutMode === "PREVIEW"}
+              onToggleExpand={() => setLayoutMode((m) => (m === "PREVIEW" ? "SPLIT" : "PREVIEW"))}
             />
           </div>
         </div>

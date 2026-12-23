@@ -1,6 +1,8 @@
 import {
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  Minimize2,
   Minus,
   Plus,
   Printer,
@@ -357,6 +359,8 @@ export default function PdfViewer({
   pdfUrl = null,
   fileName = null,
   onClose = null,
+  isExpanded = false,
+  onToggleExpand = null,
 }) {
   if (pdfUrl) {
     return (
@@ -636,77 +640,98 @@ export default function PdfViewer({
     window.print()
   }
 
+  const isIframePreview = !official && Boolean(previewPdfUrl)
+
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-slate-300 bg-slate-100 shadow-sm">
-      {/* TOOLBAR */}
-      <div className="flex h-12 flex-wrap items-center justify-between border-b border-slate-200 bg-white px-3 text-xs gap-2">
-        <div className="flex items-center gap-2">
-          <span className="font-bold text-slate-800">Phôi biểu mẫu ĐRL (Chuẩn Word 2026)</span>
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+    <div className="relative z-0 flex flex-col overflow-hidden rounded-xl border border-slate-300 bg-slate-100 shadow-sm">
+      {/* TOOLBAR (tự động giãn chiều cao khi xuống dòng để không chồng lên bản xem trước PDF) */}
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="font-bold text-slate-800 whitespace-nowrap">Phôi biểu mẫu ĐRL (Chuẩn Word 2026)</span>
+          <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
             {official ? "Bản chính thức" : "Bản xem trước"}
           </span>
           {!official && previewLoading && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+            <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
               Đang cập nhật...
             </span>
           )}
         </div>
 
-        {/* PHÂN TRANG VÀ CHỌN TRANG */}
-        <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
-          <button
-            type="button"
-            onClick={() => setPageView(1)}
-            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition ${
-              pageView === 1 ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Trang 1
-          </button>
-          <button
-            type="button"
-            onClick={() => setPageView(2)}
-            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition ${
-              pageView === 2 ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Trang 2 (Có chữ ký)
-          </button>
-          <button
-            type="button"
-            onClick={() => setPageView("ALL")}
-            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition ${
-              pageView === "ALL" ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Tất cả 2 trang
-          </button>
-        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* PHÂN TRANG VÀ CHỌN TRANG (chỉ dùng cho bản dựng HTML) */}
+          {!isIframePreview && (
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setPageView(1)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                  pageView === 1 ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Trang 1
+              </button>
+              <button
+                type="button"
+                onClick={() => setPageView(2)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                  pageView === 2 ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Trang 2 (Có chữ ký)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPageView("ALL")}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                  pageView === "ALL" ? "bg-white text-brand shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tất cả 2 trang
+              </button>
+            </div>
+          )}
 
-        {/* ZOOM VÀ NÚT TẢI CHỮ KÝ */}
-        <div className="flex items-center gap-1.5">
-          <IconButton
-            label="Thu nhỏ"
-            onClick={() => setZoom(Math.max(50, zoom - 10))}
-          >
-            <Minus className="size-3.5" />
-          </IconButton>
-          <span className="w-10 text-center font-mono font-medium text-slate-600">
-            {zoom}%
-          </span>
-          <IconButton
-            label="Phóng to"
-            onClick={() => setZoom(Math.min(120, zoom + 10))}
-          >
-            <Plus className="size-3.5" />
-          </IconButton>
+          {/* ZOOM (chỉ dùng cho bản dựng HTML) */}
+          {!isIframePreview && (
+            <div className="flex items-center gap-1.5">
+              <IconButton
+                label="Thu nhỏ"
+                onClick={() => setZoom(Math.max(50, zoom - 10))}
+              >
+                <Minus className="size-3.5" />
+              </IconButton>
+              <span className="w-10 text-center font-mono font-medium text-slate-600">
+                {zoom}%
+              </span>
+              <IconButton
+                label="Phóng to"
+                onClick={() => setZoom(Math.min(120, zoom + 10))}
+              >
+                <Plus className="size-3.5" />
+              </IconButton>
+            </div>
+          )}
+
           {official && (
             <>
-              <div className="mx-1 h-4 w-px bg-slate-200" />
+              <div className="mx-0.5 h-4 w-px bg-slate-200" />
               <IconButton label="In phiếu" onClick={handlePrint}>
                 <Printer className="size-3.5" />
               </IconButton>
             </>
+          )}
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer whitespace-nowrap"
+              title={isExpanded ? "Thu gọn về chế độ song song" : "Mở rộng bản xem trước PDF"}
+            >
+              {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              <span>{isExpanded ? "Thu gọn" : "Mở rộng"}</span>
+            </button>
           )}
         </div>
       </div>
@@ -727,12 +752,18 @@ export default function PdfViewer({
       )}
 
       {/* PAPER CANVAS CONTAINER */}
-      <div className="flex flex-col items-center overflow-auto p-4 sm:p-6 bg-slate-300/60 max-h-[750px] space-y-6">
-        {!official && previewPdfUrl ? (
+      <div
+        className={`flex flex-col items-center overflow-auto bg-slate-300/60 space-y-6 ${
+          isIframePreview
+            ? "p-2 sm:p-3"
+            : `p-4 sm:p-6 ${isExpanded ? "max-h-[calc(100vh-190px)]" : "max-h-[calc(100vh-210px)]"}`
+        }`}
+      >
+        {isIframePreview ? (
           <iframe
             title="Bản xem trước PDF từ phôi Word"
-            src={`${previewPdfUrl}#toolbar=0&navpanes=0&scrollbar=1`}
-            className="w-full h-[700px] rounded-lg border border-slate-300 bg-white shadow-xl"
+            src={`${previewPdfUrl}#navpanes=0&view=FitH`}
+            className="w-full h-[calc(100vh-220px)] min-h-[620px] rounded-lg border border-slate-300 bg-white shadow-xl"
           />
         ) : (
           <>
