@@ -55,7 +55,7 @@ public class EditorController {
 
     @PostMapping("/upload-proof")
     @PreAuthorize("hasAnyRole('STUDENT', 'CLASS_LEADER')")
-    public ApiResponse<String> uploadProof(@RequestParam Long semesterId, @RequestParam("file") MultipartFile file) throws Exception {
+    public ApiResponse<String> uploadProof(@RequestParam(required = false) Long semesterId, @RequestParam("file") MultipartFile file) throws Exception {
         Long userId = SecurityUtils.getCurrentUserId();
         String objectKey = editorService.uploadProof(userId, semesterId, file);
         return ApiResponse.success("/api/v1/editor/proofs/" + objectKey);

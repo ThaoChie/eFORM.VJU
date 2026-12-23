@@ -309,7 +309,17 @@ public class EditorServiceImpl implements EditorService {
 
     @Transactional
     public String uploadProof(Long userId, Long semesterId, MultipartFile file) throws Exception {
-        getFormForEdit(userId, semesterId);
+        Long resolvedSemesterId = semesterId;
+        if (resolvedSemesterId == null) {
+            EvaluationPeriod activePeriod = evaluationPeriodRepository
+                    .findFirstByStatusOrderByCreatedAtDesc(EvaluationPeriodStatus.DANG_MO)
+                    .orElseThrow(() -> new RuntimeException("Kỳ đánh giá điểm rèn luyện đã kết thúc hoặc chưa được mở. Cổng soạn thảo đã đóng."));
+            if (activePeriod.getSemester() == null) {
+                throw new RuntimeException("Không xác định được học kỳ của kỳ chấm đang mở.");
+            }
+            resolvedSemesterId = activePeriod.getSemester().getId();
+        }
+        getFormForEdit(userId, resolvedSemesterId);
         if (file == null || file.isEmpty()) {
             throw new RuntimeException("ERR-021: File minh chứng trống.");
         }

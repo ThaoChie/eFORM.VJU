@@ -495,7 +495,22 @@ export default function ComposePage() {
           [targetField]: { fileName: file.name, percent: 70, status: "uploading" },
         }))
 
-        const res = await submissionService.uploadProof(semester?.id, file)
+        let targetSemesterId = semester?.id ?? useSubmissionStore.getState().semester?.id ?? null
+        if (!targetSemesterId) {
+          try {
+            const activeSem = await submissionService.getActiveSemester()
+            if (activeSem?.id) {
+              targetSemesterId = activeSem.id
+            }
+          } catch (semErr) {
+            console.warn("Could not resolve active semester before proof upload:", semErr)
+          }
+        }
+        if (!targetSemesterId) {
+          throw new Error("Không xác định được học kỳ của kỳ chấm đang mở. Vui lòng tải lại trang.")
+        }
+
+        const res = await submissionService.uploadProof(targetSemesterId, file)
         const rawUrl = typeof res === "string" ? res : res?.url
         if (!rawUrl) {
           throw new Error("Máy chủ không trả về đường dẫn lưu trữ tệp.")

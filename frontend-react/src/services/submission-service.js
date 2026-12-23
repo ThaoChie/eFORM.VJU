@@ -314,8 +314,12 @@ export const submissionService = {
   async uploadProof(semesterId, file) {
     const formData = new FormData()
     formData.append("file", file)
+    const hasSemesterId = semesterId !== undefined && semesterId !== null && semesterId !== ""
+    if (hasSemesterId) {
+      formData.append("semesterId", String(semesterId))
+    }
     const res = await client.post("/editor/upload-proof", formData, {
-      params: { semesterId },
+      params: hasSemesterId ? { semesterId } : undefined,
       headers: { "Content-Type": "multipart/form-data" },
     })
     return unwrap(res)
